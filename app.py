@@ -1,4 +1,4 @@
-"""CRAG — Claude RAG UI  |  Backend FastAPI"""
+"""CRAiG — Claude RAG Intelligence Graph  |  Backend FastAPI"""
 from __future__ import annotations
 
 import json
@@ -19,15 +19,15 @@ import uvicorn
 
 # ── Config ─────────────────────────────────────────────────────────────────────
 _DEFAULT_KB = Path.home() / ".claude" / "kb"
-KB_DIR  = Path(os.environ.get("CRAG_KB_DIR",  str(_DEFAULT_KB)))
-DB_PATH = Path(os.environ.get("CRAG_DB_PATH", str(KB_DIR / "rag" / "kb.db")))
+KB_DIR  = Path(os.environ.get("CRAIG_KB_DIR",  os.environ.get("CRAG_KB_DIR",  str(_DEFAULT_KB))))
+DB_PATH = Path(os.environ.get("CRAIG_DB_PATH", os.environ.get("CRAG_DB_PATH", str(KB_DIR / "rag" / "kb.db"))))
 RAG_DIR = DB_PATH.parent
 STATIC  = Path(__file__).parent / "static"
 
 CHUNK_MAX_CHARS = 400
 CHUNK_OVERLAP   = 80
 
-app = FastAPI(title="CRAG", version="1.0.0")
+app = FastAPI(title="CRAiG", version="1.0.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 app.mount("/static", StaticFiles(directory=str(STATIC)), name="static")
 
@@ -35,6 +35,7 @@ app.mount("/static", StaticFiles(directory=str(STATIC)), name="static")
 _model = None
 _emb_matrix: Optional[np.ndarray] = None
 _emb_meta: Optional[list] = None
+_id_to_idx: Optional[dict] = None
 
 def get_model():
     global _model
@@ -46,16 +47,17 @@ def get_model():
     return _model
 
 def load_emb_cache():
-    global _emb_matrix, _emb_meta
+    global _emb_matrix, _emb_meta, _id_to_idx
     conn = get_db()
-    rows = conn.execute("SELECT file, section, content, embedding FROM chunks").fetchall()
+    rows = conn.execute("SELECT id, file, section, content, embedding FROM chunks").fetchall()
     conn.close()
     if not rows:
         _emb_matrix = np.zeros((0, 384), dtype=np.float32)
-        _emb_meta = []
+        _emb_meta = []; _id_to_idx = {}
         return
-    _emb_meta = [{"file": r[0], "section": r[1], "content": r[2]} for r in rows]
-    _emb_matrix = np.stack([np.frombuffer(bytes(r[3]), dtype=np.float32) for r in rows])
+    _emb_meta = [{"id": r[0], "file": r[1], "section": r[2], "content": r[3]} for r in rows]
+    _emb_matrix = np.stack([np.frombuffer(bytes(r[4]), dtype=np.float32) for r in rows])
+    _id_to_idx = {m["id"]: i for i, m in enumerate(_emb_meta)}
 
 # ── DB ─────────────────────────────────────────────────────────────────────────
 def get_db() -> sqlite3.Connection:
@@ -74,7 +76,17 @@ def ensure_tables(conn: sqlite3.Connection):
         query TEXT NOT NULL, top_k INTEGER, chunks_ret INTEGER, chars_ret INTEGER,
         files_hit INTEGER, chars_full INTEGER, chars_saved INTEGER
     )""")
+    conn.execute("CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(content, tokenize='unicode61')")
     conn.commit()
+
+def rebuild_fts(conn: sqlite3.Connection):
+    """Rebuild FTS5 full-text index from chunks table."""
+    try:
+        conn.execute("DELETE FROM chunks_fts")
+        conn.execute("INSERT INTO chunks_fts(rowid, content) SELECT id, content FROM chunks")
+        conn.commit()
+    except Exception:
+        pass
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
 def list_md_files() -> list[Path]:
@@ -178,6 +190,15 @@ def export_chunks_json(conn: sqlite3.Connection):
         pass
 
 # ── Routes ─────────────────────────────────────────────────────────────────────
+
+@app.on_event("startup")
+async def on_startup():
+    conn = get_db()
+    ensure_tables(conn)
+    count = conn.execute("SELECT COUNT(*) FROM chunks_fts").fetchone()[0]
+    if count == 0:
+        rebuild_fts(conn)
+    conn.close()
 
 @app.get("/")
 def root():
@@ -363,24 +384,58 @@ def api_savings():
 class SearchRequest(BaseModel):
     query: str
     top_k: int = 5
+    hybrid: bool = True
+    alpha: float = 0.6  # peso semantic (0=solo BM25, 1=solo cosine)
 
 @app.post("/api/search")
 def api_search(req: SearchRequest):
-    global _emb_matrix, _emb_meta
+    global _emb_matrix, _emb_meta, _id_to_idx
     if _emb_matrix is None:
         load_emb_cache()
     if _emb_matrix is None or _emb_matrix.shape[0] == 0:
         return []
     model = get_model()
-    q_emb = np.array(list(model.embed([req.query])))[0].astype(np.float32)
+    q_emb  = np.array(list(model.embed([req.query])))[0].astype(np.float32)
     norms  = np.linalg.norm(_emb_matrix, axis=1)
     q_norm = float(np.linalg.norm(q_emb))
-    scores = (_emb_matrix @ q_emb) / (norms * q_norm + 1e-9)
+    cosine = (_emb_matrix @ q_emb) / (norms * q_norm + 1e-9)
     top_k  = min(req.top_k, 10)
-    top_idx = np.argsort(scores)[::-1][:top_k]
-    return [{"file": _emb_meta[i]["file"], "section": _emb_meta[i]["section"],
-              "content": _emb_meta[i]["content"], "score": float(scores[i])}
-             for i in top_idx]
+
+    if req.hybrid and _id_to_idx:
+        alpha = max(0.0, min(1.0, req.alpha))
+        bm25_arr = np.zeros(len(_emb_meta), dtype=np.float32)
+        try:
+            conn = get_db()
+            # Escape FTS5 special chars, wrap each token in quotes
+            # Solo termini specifici (>3 chars, non numeri puri) — riduce rumore IDF
+            tokens = [t for t in req.query.replace('"','').replace("'","").lower().split()
+                      if len(t) > 3 and not t.isdigit()]
+            fts_q  = ' OR '.join(f'"{t}"' for t in tokens) if tokens else req.query
+            rows   = conn.execute(
+                "SELECT rowid, bm25(chunks_fts) FROM chunks_fts WHERE chunks_fts MATCH ? LIMIT 600",
+                (fts_q,)
+            ).fetchall()
+            conn.close()
+            if rows:
+                raw = {r[0]: -float(r[1]) for r in rows}  # bm25 è negativo, inverti
+                maxv = max(raw.values()) or 1.0
+                for rowid, score in raw.items():
+                    idx = _id_to_idx.get(rowid)
+                    if idx is not None:
+                        bm25_arr[idx] = score / maxv
+        except Exception:
+            alpha = 1.0  # fallback puro cosine
+        final = alpha * cosine + (1.0 - alpha) * bm25_arr
+    else:
+        final = cosine
+
+    top_idx = np.argsort(final)[::-1][:top_k]
+    return [{"file":    _emb_meta[i]["file"],
+             "section": _emb_meta[i]["section"],
+             "content": _emb_meta[i]["content"],
+             "score":   round(float(final[i]), 4),
+             "cosine":  round(float(cosine[i]), 4)}
+            for i in top_idx]
 
 class ReindexRequest(BaseModel):
     force: bool = False
@@ -408,8 +463,9 @@ def api_reindex(req: ReindexRequest):
         conn.execute("DELETE FROM chunks WHERE file=?", (orphan,))
     conn.commit()
     export_chunks_json(conn)
+    rebuild_fts(conn)
     conn.close()
-    _emb_matrix = None; _emb_meta = None
+    _emb_matrix = None; _emb_meta = None; _id_to_idx = None
     return {"updated": updated, "total_chunks": total_chunks}
 
 class InjectRequest(BaseModel):
@@ -656,6 +712,101 @@ def api_graph_sna(threshold: float = 0.75):
         },
     }
 
+@app.get("/api/graph-clusters")
+def api_graph_clusters(threshold: float = 0.70, top_per_node: int = 3):
+    """Community detection via label propagation on the similarity graph."""
+    import random as _random
+    conn = get_db()
+    rows = conn.execute("""
+        SELECT c.file, c.section, c.embedding
+        FROM chunks c
+        INNER JOIN (
+            SELECT file, section, MIN(id) as first_id
+            FROM chunks GROUP BY file, section
+        ) g ON c.id = g.first_id
+        ORDER BY c.file, c.id
+    """).fetchall()
+    conn.close()
+    if not rows:
+        return {"node_clusters": {}, "medoids": {}, "stats": [], "n_clusters": 0}
+
+    node_ids = [f"{r[0]}|{r[1]}" for r in rows]
+    files    = [r[0] for r in rows]
+    sections = [r[1] for r in rows]
+    N = len(node_ids)
+
+    matrix   = np.stack([np.frombuffer(bytes(r[2]), dtype=np.float32) for r in rows])
+    norms    = np.linalg.norm(matrix, axis=1, keepdims=True)
+    mat_norm = matrix / (norms + 1e-9)
+    sim_mat  = mat_norm @ mat_norm.T
+
+    # Build weighted adjacency list
+    adj: list[list[tuple[int, float]]] = [[] for _ in range(N)]
+    seen_pairs: set[tuple[int,int]] = set()
+    for i in range(N):
+        col = sim_mat[i].copy(); col[i] = 0.0
+        top_js = np.argsort(col)[::-1][:top_per_node]
+        for j in top_js:
+            s = float(col[j])
+            if s >= threshold:
+                key = (min(i,j), max(i,j))
+                if key not in seen_pairs:
+                    seen_pairs.add(key)
+                    adj[i].append((j, s))
+                    adj[j].append((i, s))
+
+    # Label Propagation
+    labels = list(range(N))
+    for _ in range(40):
+        order = list(range(N)); _random.shuffle(order)
+        changed = False
+        for i in order:
+            if not adj[i]: continue
+            lw: dict[int,float] = {}
+            for j, w in adj[i]:
+                l = labels[j]; lw[l] = lw.get(l,0) + w
+            best = max(lw, key=lw.get)
+            if best != labels[i]:
+                labels[i] = best; changed = True
+        if not changed: break
+
+    unique = sorted(set(labels))
+    lmap   = {l: i for i, l in enumerate(unique)}
+    cids   = [lmap[l] for l in labels]
+
+    clusters: dict[int, list[int]] = {}
+    for i, c in enumerate(cids): clusters.setdefault(c, []).append(i)
+
+    # Medoid: node with highest avg cosine sim to cluster members
+    medoids: dict[int,int] = {}
+    for c_id, members in clusters.items():
+        if len(members) == 1: medoids[c_id] = members[0]; continue
+        embs = mat_norm[members]
+        avg_sim = (embs @ embs.T).mean(axis=1)
+        medoids[c_id] = members[int(np.argmax(avg_sim))]
+
+    # Stats
+    import re as _re
+    stats = []
+    for c_id, members in sorted(clusters.items(), key=lambda x: -len(x[1])):
+        fc: dict[str,int] = {}
+        for i in members:
+            f = files[i].replace('.md','').replace('schema_','').replace('reference_','').replace('project_','').replace('_',' ')
+            fc[f] = fc.get(f,0) + 1
+        dominant = max(fc, key=fc.get)
+        med_section = _re.sub(r'\s*\[\d+\]$','', sections[medoids[c_id]]).strip()
+        stats.append({"id": c_id, "size": len(members),
+                      "medoid": node_ids[medoids[c_id]],
+                      "medoid_section": med_section[:40],
+                      "dominant": dominant})
+
+    return {
+        "node_clusters": {node_ids[i]: cids[i] for i in range(N)},
+        "medoids":       {str(c_id): node_ids[idx] for c_id, idx in medoids.items()},
+        "stats":         stats,
+        "n_clusters":    len(clusters),
+    }
+
 if __name__ == "__main__":
-    print("CRAG — avvio su http://127.0.0.1:7272")
+    print("CRAiG — avvio su http://127.0.0.1:7272")
     uvicorn.run("app:app", host="127.0.0.1", port=7272, reload=False, log_level="info")

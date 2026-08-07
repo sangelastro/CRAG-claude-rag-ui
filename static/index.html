@@ -3,10 +3,11 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>CRAG — Claude RAG UI</title>
+<title>CRAiG — Claude RAG Intelligence Graph</title>
 <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+<script src="https://unpkg.com/3d-force-graph@1/dist/3d-force-graph.min.js"></script>
 <style>
 /* ── Tokens ── */
 :root {
@@ -326,6 +327,25 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
 .rank-score{font-size:10px;font-family:var(--mono);color:var(--muted);width:54px;text-align:right;flex-shrink:0}
 .rank-label{font-size:12px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
 .rank-file{font-size:10px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* ── 3D container ── */
+#graph-3d-container{width:100%;height:calc(100vh - var(--th) - 22px - 96px);border:1px solid var(--border);border-radius:var(--r2);overflow:hidden;display:none;position:relative}
+/* ── Cluster hulls ── */
+.cluster-hull{fill-opacity:.07;stroke-opacity:.25;stroke-width:1.5px;transition:fill-opacity .3s}
+.cluster-hull:hover{fill-opacity:.14}
+/* ── Cluster labels ── */
+.cluster-label{font-size:11px;font-weight:700;pointer-events:none;text-shadow:0 1px 3px rgba(0,0,0,.4)}
+.medoid-ring{fill:none;stroke-width:2.5;stroke-dasharray:4 2;pointer-events:none}
+/* ── Cluster info panel ── */
+#cluster-panel{position:absolute;bottom:12px;right:12px;background:var(--bg2);border:1px solid var(--border2);border-radius:var(--r2);padding:10px 13px;font-size:11px;max-width:230px;max-height:260px;overflow-y:auto;box-shadow:var(--shadow2);display:none;z-index:10}
+#cluster-panel h4{font-size:11px;font-weight:700;color:var(--muted2);text-transform:uppercase;letter-spacing:.4px;margin-bottom:7px}
+.cp-row{display:flex;align-items:center;gap:6px;padding:4px 0;border-bottom:1px solid var(--border);cursor:pointer}
+.cp-row:last-child{border-bottom:none}
+.cp-row:hover{opacity:.8}
+.cp-dot{width:9px;height:9px;border-radius:50%;flex-shrink:0}
+.cp-info{flex:1;min-width:0}
+.cp-name{font-size:10.5px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cp-meta{font-size:9.5px;color:var(--muted)}
 </style>
 </head>
 <body>
@@ -338,7 +358,7 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
       <span></span><span></span><span></span>
     </div>
     <div class="sb-brand-text">
-      <div class="brand-logo">CRAG</div>
+      <div class="brand-logo">CRA<span style="font-style:italic;opacity:.75">i</span>G</div>
       <div class="brand-tagline">Claude RAG UI</div>
     </div>
   </div>
@@ -355,7 +375,7 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
     <div class="nav-item" data-view="stats" title="Token &amp; Savings"><span class="nav-icon">📊</span><span class="nav-label"> Token &amp; Savings</span></div>
     <div class="nav-item" data-view="sna" title="Network Analysis"><span class="nav-icon">🔬</span><span class="nav-label"> Network Analysis</span></div>
   </div>
-  <div class="sb-footer">CRAG · MiniLM-L12-v2</div>
+  <div class="sb-footer">CRAiG · MiniLM-L12-v2</div>
 </nav>
 
 <!-- ═══ MAIN ═══ -->
@@ -363,7 +383,7 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
 
   <!-- TOPBAR -->
   <header id="topbar">
-    <span class="tb-brand">CRAG</span>
+    <span class="tb-brand">CRA<em style="font-style:italic;opacity:.7">i</em>G</span>
     <div class="tb-sep"></div>
     <div class="tb-pill"><span class="tb-pill-val" id="stat-files">—</span><span class="tb-pill-label">file</span></div>
     <div class="tb-pill"><span class="tb-pill-val" id="stat-chunks">—</span><span class="tb-pill-label">chunk</span></div>
@@ -410,6 +430,8 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
         <div><div class="view-title">🕸️ Grafo della KB</div><div class="view-sub">Nodi = sezioni · dimensione = n° sub-chunk · click = apre la sezione nel file</div></div>
         <div class="spacer"></div>
         <div class="flex gap-8 items-center" id="graph-controls">
+          <button class="btn btn-ghost btn-xs" id="btn-3d" onclick="toggleGraphMode()">3D</button>
+          <div style="width:1px;height:16px;background:var(--border)"></div>
           <label style="font-size:11px;color:var(--muted);white-space:nowrap">Similarità semantica</label>
           <input type="range" id="sim-slider" min="50" max="95" value="70" step="5"
             style="width:90px;accent-color:var(--accent);cursor:pointer" oninput="onSimSlider(this.value)">
@@ -433,6 +455,8 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
       </div>
       <div style="position:relative">
         <div id="graph-svg-container"><div class="loading-overlay"><div class="spinner"></div> Caricamento grafo…</div></div>
+        <div id="graph-3d-container"></div>
+        <div id="cluster-panel"></div>
       </div>
       <div class="graph-legend mt-8">
         <div class="legend-item"><div class="legend-dot" style="background:var(--schema)"></div> Schema</div>
@@ -565,22 +589,24 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
 
 <script>
 /* ═══════════════════════════════════════════════════════════
-   CRAG Core JS
+   CRAiG Core JS
 ═══════════════════════════════════════════════════════════ */
 const state = {
   files: [], activeFile: null, currentView: 'kb',
   graphLoaded: false, graphZoom: null, graphSvg: null, labelsVisible: false,
   chunksPage: 1, histPage: 1, charts: {},
+  graphMode: '2d', graph3d: null,
+  clusterData: null, clusterColors: {},
 };
 
 // ── Sidebar toggle ─────────────────────────────────────────
 function toggleSidebar() {
   const sb = document.getElementById('sidebar');
   sb.classList.toggle('collapsed');
-  localStorage.setItem('crag-sb', sb.classList.contains('collapsed') ? '1' : '0');
+  localStorage.setItem('craig-sb', sb.classList.contains('collapsed') ? '1' : '0');
 }
 (function initSidebar() {
-  if (localStorage.getItem('crag-sb') === '1') {
+  if (localStorage.getItem('craig-sb') === '1') {
     document.getElementById('sidebar').classList.add('collapsed');
   }
 })();
@@ -591,10 +617,10 @@ function toggleTheme() {
   const next = cur === 'dark' ? 'light' : 'dark';
   document.documentElement.dataset.theme = next;
   document.getElementById('btn-theme').textContent = next === 'dark' ? '☀️' : '🌙';
-  localStorage.setItem('crag-theme', next);
+  localStorage.setItem('craig-theme', next);
 }
 (function initTheme() {
-  const saved = localStorage.getItem('crag-theme') || 'light';
+  const saved = localStorage.getItem('craig-theme') || 'light';
   document.documentElement.dataset.theme = saved;
   document.getElementById('btn-theme').textContent = saved === 'dark' ? '☀️' : '🌙';
 })();
@@ -765,17 +791,162 @@ function getCSSVar(name) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
+const CLUSTER_PALETTE = [
+  '#e63946','#457b9d','#2a9d8f','#e9c46a','#f4a261',
+  '#a8dadc','#6d6875','#b5838d','#81b29a','#3d405b',
+  '#f2cc8f','#118ab2','#06d6a0','#ff6b6b','#4ecdc4',
+];
+
 async function loadGraph() {
   const container = document.getElementById('graph-svg-container');
   container.innerHTML = '<div class="loading-overlay"><div class="spinner"></div> Caricamento grafo…</div>';
   try {
-    const data = await api('/api/graph');
-    renderGraph(data, container);
+    const threshold = parseFloat(document.getElementById('sim-slider').value) / 100;
+    const [data, clusterData] = await Promise.all([
+      api('/api/graph'),
+      api(`/api/graph-clusters?threshold=${threshold}`),
+    ]);
+    state.clusterData = clusterData;
+    // Build cluster color map
+    state.clusterColors = {};
+    (clusterData.stats || []).forEach((s, i) => {
+      state.clusterColors[s.id] = CLUSTER_PALETTE[i % CLUSTER_PALETTE.length];
+    });
+    if (state.graphMode === '3d') {
+      renderGraph3D(data);
+    } else {
+      renderGraph(data, container);
+    }
     state.graphLoaded = true;
     state.snaData = null;
     document.getElementById('graph-color-by').value = 'file';
-    loadSimEdges();   // carica subito archi cross-file alla soglia default
+    loadSimEdges();
+    renderClusterPanel();
   } catch(e) { container.innerHTML = `<div class="text-danger text-sm" style="padding:20px">Errore: ${e.message}</div>`; }
+}
+
+function toggleGraphMode() {
+  const btn = document.getElementById('btn-3d');
+  const svg  = document.getElementById('graph-svg-container');
+  const c3d  = document.getElementById('graph-3d-container');
+  if (state.graphMode === '2d') {
+    state.graphMode = '3d';
+    btn.textContent = '2D';
+    svg.style.display  = 'none';
+    c3d.style.display  = 'block';
+    // loadGraph() sovrascriverà il container SVG — resetta lo stato 2D
+    state.graphSvg = null; state.graphG = null;
+    if (state.graph3d) return;
+    state.graphLoaded = false;
+    loadGraph();
+  } else {
+    state.graphMode = '2d';
+    btn.textContent = '3D';
+    c3d.style.display  = 'none';
+    svg.style.display  = 'block';
+    state.graph3d = null;
+    // graphSvg è null (resettato al passaggio a 3D) → loadGraph() rirenderizza
+    if (state.graphSvg) return;
+    state.graphLoaded = false;
+    loadGraph();
+  }
+}
+
+function renderClusterPanel() {
+  const panel = document.getElementById('cluster-panel');
+  const cd = state.clusterData;
+  if (!cd || !cd.stats || !cd.stats.length) { panel.style.display = 'none'; return; }
+  panel.style.display = 'block';
+  panel.innerHTML = `<h4>🔵 ${cd.n_clusters} cluster rilevati</h4>` +
+    cd.stats.slice(0,10).map(s => {
+      const col = state.clusterColors[s.id] || '#888';
+      const med = s.medoid || '';
+      return `<div class="cp-row" onclick="highlightCluster(${s.id})">
+        <div class="cp-dot" style="background:${col}"></div>
+        <div class="cp-info">
+          <div class="cp-name">${escHtml(s.medoid_section)}</div>
+          <div class="cp-meta">${s.dominant} · ${s.size} nodi</div>
+        </div>
+      </div>`;
+    }).join('');
+}
+
+function highlightCluster(clusterId) {
+  if (!state.nodeCircles || !state.clusterData) return;
+  const nc = state.clusterData.node_clusters || {};
+  state.nodeCircles.attr('fill-opacity', d => nc[d.id] === clusterId ? 1 : 0.15);
+  setTimeout(() => state.nodeCircles.attr('fill-opacity', 0.80), 2500);
+}
+
+function renderGraph3D(data) {
+  const c3d = document.getElementById('graph-3d-container');
+  c3d.innerHTML = '';
+  if (state.graph3d) { try { state.graph3d._destructor && state.graph3d._destructor(); } catch(e){} }
+
+  const nc = (state.clusterData || {}).node_clusters || {};
+  const medoidSet = new Set(Object.values((state.clusterData || {}).medoids || {}));
+  const threshold = parseFloat(document.getElementById('sim-slider').value) / 100;
+
+  // Build color map
+  const nodeColor = d => {
+    const cid = nc[d.id];
+    return cid !== undefined ? (state.clusterColors[cid] || '#888') : '#888';
+  };
+
+  // Fetch sim edges then build 3D graph
+  api(`/api/graph-similarity?threshold=${threshold}&top_per_node=3`).then(simData => {
+    const links = (simData.edges || []).map(e => ({
+      source: e.source, target: e.target, score: e.score
+    }));
+
+    const isDark = document.documentElement.dataset.theme === 'dark';
+    const Graph = ForceGraph3D({controlType: 'orbit'})(c3d)
+      .backgroundColor(isDark ? '#0d1117' : '#f0f4f8')
+      .graphData({ nodes: data.nodes, links })
+      .nodeLabel(d => `${d.file.replace('.md','')} › ${d.section.replace(/\s*\[\d+\]$/,'')}`)
+      .nodeColor(nodeColor)
+      .nodeVal(d => 2 + (d.sub_chunks || 1) * 1.5)
+      .nodeOpacity(0.85)
+      .nodeResolution(12)
+      .linkColor(() => '#f59e0b')
+      .linkOpacity(0.35)
+      .linkWidth(d => 0.5 + (d.score - threshold) * 3)
+      .onNodeClick(d => goToSection(d))
+      .onNodeHover(d => {
+        if (d) showTooltip({clientX: 100, clientY: 100}, d);
+        else hideTooltip();
+      });
+
+    // Label medoid nodes (THREE may not be globally available in all UMD builds)
+    const _THREE = typeof THREE !== 'undefined' ? THREE : null;
+    Graph.nodeThreeObject(d => {
+      if (!medoidSet.has(d.id) || !_THREE) return null;  // default sphere
+      const group = new _THREE.Group();
+      // Sphere
+      const sphere = new _THREE.Mesh(
+        new _THREE.SphereGeometry(3 + (d.sub_chunks||1)*0.8, 16, 16),
+        new _THREE.MeshLambertMaterial({ color: nodeColor(d), transparent: true, opacity: 0.9 })
+      );
+      // Ring
+      const ring = new _THREE.Mesh(
+        new _THREE.TorusGeometry(5 + (d.sub_chunks||1)*0.8, 0.5, 8, 32),
+        new _THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.5 })
+      );
+      group.add(sphere); group.add(ring);
+      return group;
+    }).nodeThreeObjectExtend(false);
+
+    state.graph3d = Graph;
+  }).catch(e => {
+    // Render without sim edges
+    const isDark = document.documentElement.dataset.theme === 'dark';
+    state.graph3d = ForceGraph3D({controlType: 'orbit'})(c3d)
+      .backgroundColor(isDark ? '#0d1117' : '#f0f4f8')
+      .graphData({ nodes: data.nodes, links: [] })
+      .nodeColor(nodeColor)
+      .nodeVal(d => 2 + (d.sub_chunks||1)*1.5)
+      .onNodeClick(d => goToSection(d));
+  });
 }
 
 function onSimSlider(v) {
@@ -849,6 +1020,12 @@ function renderGraph(data, container) {
   state.snaData     = null;
   state.nodeCircles = null;
   state.simRestart  = null;
+
+  // Hull group — cluster convex hulls, dietro a tutto
+  const hullGroup = g.insert('g', ':first-child').attr('class','hull-layer');
+  // Cluster label group — sopra gli hull, sotto i nodi
+  const clusterLabelGroup = g.append('g').attr('class','cluster-label-layer');
+  let _hullTick = 0;
 
   // Assign a distinct color per file (hue variation within type range)
   const files = [...new Set(data.nodes.map(n => n.file))];
@@ -957,6 +1134,58 @@ function renderGraph(data, container) {
     node.attr('transform',d=>`translate(${d.x},${d.y})`);
     sectionLabel.attr('x',d=>d.x).attr('y',d=>d.y);
     if (state.simUpdate) state.simUpdate();
+    // Draw cluster hulls (throttled: every 4 ticks)
+    _hullTick++;
+    if (_hullTick % 4 === 0 && state.clusterData && state.clusterData.node_clusters) {
+      const nc = state.clusterData.node_clusters;
+      const medoids = state.clusterData.medoids || {};
+      const byCluster = {};
+      data.nodes.forEach(d => {
+        const c = nc[d.id];
+        if (c !== undefined) { byCluster[c] = byCluster[c] || []; byCluster[c].push(d); }
+      });
+      hullGroup.selectAll('*').remove();
+      clusterLabelGroup.selectAll('*').remove();
+      Object.entries(byCluster).forEach(([c, nodes]) => {
+        const col = state.clusterColors[parseInt(c)] || '#888';
+        if (nodes.length >= 3) {
+          const pts = nodes.map(d => [d.x, d.y]);
+          const hull = d3.polygonHull(pts);
+          if (hull) {
+            // Expand hull slightly
+            const cx = pts.reduce((s,p)=>s+p[0],0)/pts.length;
+            const cy = pts.reduce((s,p)=>s+p[1],0)/pts.length;
+            const expanded = hull.map(([x,y]) => [cx+(x-cx)*1.18, cy+(y-cy)*1.18]);
+            hullGroup.append('path')
+              .attr('class','cluster-hull')
+              .attr('d', `M${expanded.join('L')}Z`)
+              .attr('fill', col).attr('stroke', col);
+          }
+        }
+        // Centroid label
+        const cx2 = nodes.reduce((s,d)=>s+d.x,0)/nodes.length;
+        const cy2 = nodes.reduce((s,d)=>s+d.y,0)/nodes.length;
+        const cd = state.clusterData.stats.find(s=>s.id===parseInt(c));
+        if (cd) {
+          clusterLabelGroup.append('text')
+            .attr('class','cluster-label')
+            .attr('x', cx2).attr('y', cy2)
+            .attr('text-anchor','middle')
+            .attr('fill', col)
+            .text(cd.dominant.substring(0,14));
+        }
+        // Medoid ring
+        const medoidId = medoids[c];
+        const medNode = medoidId ? data.nodes.find(d=>d.id===medoidId) : null;
+        if (medNode) {
+          hullGroup.append('circle')
+            .attr('class','medoid-ring')
+            .attr('cx', medNode.x).attr('cy', medNode.y)
+            .attr('r', 5 + (medNode.sub_chunks||1)*1.4 + 4)
+            .attr('stroke', col);
+        }
+      });
+    }
     // Compute centroids for file labels
     const cents = {};
     data.nodes.forEach(d => {

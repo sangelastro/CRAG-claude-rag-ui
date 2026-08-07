@@ -1,8 +1,8 @@
-# CRAG — Claude RAG UI
+# CRAiG — Claude RAG UI
 
 A professional web UI for browsing, querying and analysing a **Claude Code knowledge base** indexed with [fastembed](https://github.com/qdrant/fastembed).
 
-![CRAG screenshot](https://raw.githubusercontent.com/sangelastro/CRAG-claude-rag-ui/main/docs/screenshot.png)
+![CRAiG screenshot](https://raw.githubusercontent.com/sangelastro/CRAiG-claude-rag-ui/main/docs/screenshot.png)
 
 ## Features
 
@@ -43,14 +43,14 @@ pip install -r requirements.txt
 
 ## Setup
 
-CRAG expects a directory of Markdown `.md` files and a SQLite index built by [claude-rag](https://github.com/sangelastro/claude-rag) (or any compatible indexer that writes to `rag/kb.db`).
+CRAiG expects a directory of Markdown `.md` files and a SQLite index built by [claude-rag](https://github.com/sangelastro/claude-rag) (or any compatible indexer that writes to `rag/kb.db`).
 
 Default KB path: `~/.claude/kb/` — override with env vars:
 
 ```bash
 # Optional overrides
-export CRAG_KB_DIR=/path/to/your/kb
-export CRAG_DB_PATH=/path/to/your/kb/rag/kb.db
+export CRAiG_KB_DIR=/path/to/your/kb
+export CRAiG_DB_PATH=/path/to/your/kb/rag/kb.db
 ```
 
 The DB is auto-created and auto-indexed on first run if the KB directory contains `.md` files.
@@ -73,7 +73,7 @@ run.bat
 
 ## KB file naming conventions
 
-CRAG colour-codes files by prefix:
+CRAiG colour-codes files by prefix:
 
 | Prefix | Type | Colour |
 |---|---|---|
