@@ -1,0 +1,1413 @@
+<!doctype html>
+<html lang="it" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>CRAG — Claude RAG UI</title>
+<script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+<style>
+/* ── Tokens ── */
+:root {
+  --bg:      #f0f4f8;
+  --bg2:     #ffffff;
+  --surf:    #ffffff;
+  --surf2:   #f8fafc;
+  --surf3:   #f1f5f9;
+  --border:  #e2e8f0;
+  --border2: #cbd5e1;
+  --text:    #0f172a;
+  --muted:   #64748b;
+  --muted2:  #475569;
+  --accent:  #2563eb;
+  --accent2: #3b82f6;
+  --accentg: rgba(37,99,235,.07);
+  --success: #059669;
+  --warn:    #d97706;
+  --danger:  #dc2626;
+  --schema:  #2563eb;
+  --ref:     #7c3aed;
+  --proj:    #0891b2;
+  --other:   #64748b;
+  --shadow:  0 1px 3px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.05);
+  --shadow2: 0 4px 16px rgba(0,0,0,.10);
+  --sw: 228px;
+  --th: 56px;
+  --r:  6px;
+  --r2: 10px;
+  --font: -apple-system,'Inter','Segoe UI',system-ui,sans-serif;
+  --mono: 'JetBrains Mono','Fira Code','Consolas',monospace;
+}
+[data-theme="dark"] {
+  --bg:      #0d1117;
+  --bg2:     #161b22;
+  --surf:    #161b22;
+  --surf2:   #1c2230;
+  --surf3:   #21273a;
+  --border:  #2d3446;
+  --border2: #3d4a60;
+  --text:    #e6edf3;
+  --muted:   #7d8ba1;
+  --muted2:  #a8b3c4;
+  --accent:  #3b82f6;
+  --accent2: #60a5fa;
+  --accentg: rgba(59,130,246,.1);
+  --success: #10b981;
+  --warn:    #f59e0b;
+  --danger:  #ef4444;
+  --schema:  #60a5fa;
+  --ref:     #a78bfa;
+  --proj:    #22d3ee;
+  --other:   #94a3b8;
+  --shadow:  0 1px 3px rgba(0,0,0,.3), 0 1px 2px rgba(0,0,0,.2);
+  --shadow2: 0 4px 16px rgba(0,0,0,.4);
+}
+/* ── Reset ── */
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--font);font-size:14px;overflow:hidden;-webkit-font-smoothing:antialiased}
+::-webkit-scrollbar{width:5px;height:5px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px}
+::-webkit-scrollbar-thumb:hover{background:var(--muted)}
+
+/* ── Layout ── */
+#app{display:flex;height:100vh}
+#sidebar{width:var(--sw);min-width:var(--sw);background:var(--bg2);border-right:1px solid var(--border);display:flex;flex-direction:column;z-index:10}
+#main-wrap{flex:1;display:flex;flex-direction:column;overflow:hidden;min-width:0}
+#topbar{height:var(--th);min-height:var(--th);background:var(--bg2);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 18px;gap:8px;box-shadow:var(--shadow)}
+#main{flex:1;overflow-y:auto;background:var(--bg)}
+
+/* ── Sidebar ── */
+#sidebar{transition:width .22s cubic-bezier(.4,0,.2,1);overflow:hidden}
+#sidebar.collapsed{width:52px!important;min-width:52px!important}
+.sb-brand{height:var(--th);display:flex;align-items:center;border-bottom:1px solid var(--border);padding:0;overflow:hidden}
+/* hamburger always visible, fixed left */
+.sb-hamburger{flex-shrink:0;width:52px;height:var(--th);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;cursor:pointer;border-right:1px solid var(--border)}
+.sb-hamburger:hover{background:var(--surf2)}
+.sb-hamburger span{display:block;width:16px;height:2px;background:var(--muted2);border-radius:2px;transition:background .12s}
+.sb-hamburger:hover span{background:var(--text)}
+.sb-brand-text{display:flex;flex-direction:column;justify-content:center;padding:0 14px;overflow:hidden;transition:width .22s,opacity .15s;width:calc(var(--sw) - 52px);opacity:1}
+#sidebar.collapsed .sb-brand-text{width:0;opacity:0;padding:0}
+.brand-logo{font-size:20px;font-weight:900;color:var(--accent);letter-spacing:-1px;line-height:1;white-space:nowrap}
+.brand-tagline{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:1.2px;margin-top:1px;white-space:nowrap}
+.sb-nav{flex:1;overflow-y:auto;overflow-x:hidden;padding:8px 0 12px}
+.nav-section-label{padding:14px 16px 4px;font-size:10px;text-transform:uppercase;letter-spacing:.9px;color:var(--muted);font-weight:600;white-space:nowrap;overflow:hidden;transition:opacity .15s,max-height .2s,padding .2s}
+#sidebar.collapsed .nav-section-label{opacity:0;max-height:0;padding:0}
+.nav-item{display:flex;align-items:center;gap:9px;padding:7px 14px;cursor:pointer;font-size:13px;color:var(--muted2);transition:background .12s,color .12s,padding .15s,margin .15s;margin:1px 8px;border-radius:var(--r);white-space:nowrap;position:relative}
+#sidebar.collapsed .nav-item{justify-content:center;padding:9px 0;margin:2px 4px}
+.nav-item:hover{background:var(--surf2);color:var(--text)}
+.nav-item.active{background:var(--accentg);color:var(--accent);font-weight:500}
+.nav-icon{font-size:15px;width:20px;text-align:center;flex-shrink:0}
+.nav-label{overflow:hidden;transition:opacity .15s,max-width .22s;max-width:180px}
+#sidebar.collapsed .nav-label{opacity:0;max-width:0}
+/* tooltip sul hover icona quando collassata */
+#sidebar.collapsed .nav-item::after{content:attr(title);position:absolute;left:56px;top:50%;transform:translateY(-50%);background:var(--bg2);border:1px solid var(--border2);border-radius:var(--r);padding:5px 11px;font-size:12px;color:var(--text);white-space:nowrap;box-shadow:var(--shadow2);z-index:200;pointer-events:none;opacity:0;transition:opacity .12s}
+#sidebar.collapsed .nav-item:hover::after{opacity:1}
+.sb-footer{padding:10px 16px;border-top:1px solid var(--border);font-size:11px;color:var(--muted);overflow:hidden;transition:opacity .15s,height .2s,padding .2s}
+#sidebar.collapsed .sb-footer{opacity:0;height:0;padding:0;border:none}
+
+/* ── Topbar ── */
+.tb-brand{font-size:16px;font-weight:900;color:var(--accent);letter-spacing:-.5px;margin-right:2px}
+.tb-sep{width:1px;height:24px;background:var(--border);margin:0 4px}
+.tb-pill{display:flex;align-items:center;gap:4px;padding:3px 10px;background:var(--surf2);border:1px solid var(--border);border-radius:20px;font-size:12px}
+.tb-pill-val{font-weight:700;color:var(--text)}
+.tb-pill-label{color:var(--muted);font-size:11px}
+.spacer{flex:1}
+#stale-badge{display:none;align-items:center;gap:4px;padding:3px 10px;background:rgba(217,119,6,.08);border:1px solid rgba(217,119,6,.25);border-radius:20px;font-size:12px;color:var(--warn);cursor:pointer;transition:background .15s}
+#stale-badge:hover{background:rgba(217,119,6,.15)}
+
+/* ── Buttons ── */
+.btn{display:inline-flex;align-items:center;gap:5px;padding:6px 13px;border-radius:var(--r);font-size:13px;font-weight:500;cursor:pointer;border:none;transition:all .15s;font-family:var(--font);white-space:nowrap;line-height:1.4}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn-primary{background:var(--accent);color:#fff;box-shadow:0 1px 2px rgba(37,99,235,.3)}
+.btn-primary:hover:not(:disabled){background:var(--accent2)}
+.btn-ghost{background:transparent;color:var(--muted2);border:1px solid var(--border)}
+.btn-ghost:hover:not(:disabled){color:var(--text);border-color:var(--border2);background:var(--surf2)}
+.btn-sm{padding:5px 11px;font-size:12px}
+.btn-xs{padding:3px 8px;font-size:11px;border-radius:4px}
+.btn-success{background:var(--success);color:#fff}
+.btn-danger{background:var(--danger);color:#fff}
+.btn-icon{padding:5px 8px;background:transparent;border:1px solid var(--border);border-radius:var(--r)}
+.btn-icon:hover{background:var(--surf2)}
+
+/* ── Views ── */
+.view{display:none;padding:22px;min-height:100%}
+.view.active{display:block}
+.view-header{margin-bottom:18px}
+.view-title{font-size:18px;font-weight:700;margin-bottom:2px;color:var(--text)}
+.view-sub{color:var(--muted);font-size:13px}
+
+/* ── Cards ── */
+.card{background:var(--surf);border:1px solid var(--border);border-radius:var(--r2);padding:16px;box-shadow:var(--shadow)}
+
+/* ── Badges ── */
+.badge{display:inline-flex;align-items:center;padding:2px 7px;border-radius:20px;font-size:11px;font-weight:600;white-space:nowrap}
+.badge-schema{background:rgba(37,99,235,.1);color:var(--schema)}
+.badge-reference{background:rgba(124,58,237,.1);color:var(--ref)}
+.badge-project{background:rgba(8,145,178,.1);color:var(--proj)}
+.badge-other{background:rgba(100,116,139,.1);color:var(--other)}
+.badge-ok{background:rgba(5,150,105,.1);color:var(--success)}
+.badge-warn{background:rgba(217,119,6,.1);color:var(--warn)}
+.badge-danger{background:rgba(220,38,38,.1);color:var(--danger)}
+.badge-blue{background:rgba(37,99,235,.1);color:var(--accent)}
+
+/* ── Tables ── */
+.tbl-wrap{background:var(--surf);border:1px solid var(--border);border-radius:var(--r2);overflow:auto;box-shadow:var(--shadow)}
+.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl th{text-align:left;padding:9px 14px;color:var(--muted);font-weight:500;border-bottom:1px solid var(--border);font-size:11px;text-transform:uppercase;letter-spacing:.4px;background:var(--surf2);white-space:nowrap}
+.tbl td{padding:8px 14px;border-bottom:1px solid var(--border);vertical-align:middle}
+.tbl tr:last-child td{border-bottom:none}
+.tbl tbody tr:hover td{background:var(--surf2)}
+
+/* ── Inputs ── */
+.inp{background:var(--surf2);border:1px solid var(--border);color:var(--text);padding:7px 11px;border-radius:var(--r);font-size:13px;outline:none;transition:border-color .15s,box-shadow .15s;font-family:var(--font);width:100%}
+.inp:focus{border-color:var(--accent2);box-shadow:0 0 0 3px rgba(59,130,246,.12)}
+.inp::placeholder{color:var(--muted)}
+.textarea{font-family:var(--mono);font-size:12px;resize:vertical;min-height:280px;line-height:1.65}
+.select{background:var(--surf2);border:1px solid var(--border);color:var(--text);padding:6px 9px;border-radius:var(--r);font-size:13px;outline:none;cursor:pointer;font-family:var(--font)}
+.select:focus{border-color:var(--accent2)}
+.label{display:block;font-size:11px;font-weight:600;color:var(--muted2);margin-bottom:5px;text-transform:uppercase;letter-spacing:.4px}
+
+/* ── Tabs ── */
+.tabs{display:flex;gap:0;background:var(--surf2);border:1px solid var(--border);border-radius:var(--r);padding:3px;width:fit-content;margin-bottom:14px}
+.tab{padding:5px 14px;border-radius:4px;cursor:pointer;font-size:13px;color:var(--muted2);transition:all .12s}
+.tab.active{background:var(--surf);color:var(--text);font-weight:500;box-shadow:var(--shadow)}
+.tab:hover:not(.active){color:var(--text)}
+
+/* ── KB layout ── */
+#kb-layout{display:grid;grid-template-columns:250px 1fr;gap:0;height:calc(100vh - var(--th) - 22px - 70px);border:1px solid var(--border);border-radius:var(--r2);overflow:hidden;background:var(--surf);box-shadow:var(--shadow)}
+#kb-file-list{overflow-y:auto;border-right:1px solid var(--border)}
+#kb-content-pane{overflow-y:auto;padding:20px 24px}
+.file-search{padding:8px;border-bottom:1px solid var(--border);background:var(--surf2)}
+.file-item{display:flex;align-items:center;gap:8px;padding:7px 12px;cursor:pointer;border-radius:0;transition:background .1s}
+.file-item:hover{background:var(--surf2)}
+.file-item.active{background:var(--accentg);border-right:2px solid var(--accent)}
+.file-item-body{flex:1;min-width:0}
+.file-item-name{font-size:12.5px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}
+.file-item-meta{font-size:11px;color:var(--muted);margin-top:1px}
+.file-item-cnt{font-size:11px;color:var(--muted);flex-shrink:0;font-family:var(--mono)}
+
+/* ── Markdown ── */
+.md-body{line-height:1.75;color:var(--text);font-size:14px}
+.md-body h1{font-size:21px;font-weight:800;margin:22px 0 10px;color:var(--text);padding-bottom:8px;border-bottom:2px solid var(--border)}
+.md-body h2{font-size:15px;font-weight:700;margin:18px 0 8px;color:var(--accent);padding:6px 12px;background:var(--accentg);border-left:3px solid var(--accent);border-radius:0 var(--r) var(--r) 0;scroll-margin-top:20px;transition:background .4s}
+.md-body h2.section-flash{animation:sFlash 2.5s ease forwards}
+@keyframes sFlash{0%{background:rgba(217,119,6,.2);border-color:var(--warn)}60%{background:var(--accentg);border-color:var(--accent)}100%{}}
+.md-body h3{font-size:13px;font-weight:600;margin:13px 0 6px;color:var(--muted2)}
+.md-body p{margin:7px 0}
+.md-body code{background:var(--surf3);padding:2px 6px;border-radius:4px;font-family:var(--mono);font-size:12px;color:#c026d3}
+[data-theme="dark"] .md-body code{color:#f0abcb}
+.md-body pre{background:var(--surf3);border:1px solid var(--border);padding:14px;border-radius:var(--r);margin:10px 0;overflow-x:auto}
+.md-body pre code{background:none;padding:0;color:var(--muted2);font-size:12px}
+.md-body ul,.md-body ol{padding-left:22px;margin:6px 0}
+.md-body li{margin:3px 0}
+.md-body a{color:var(--accent)}
+.md-body a:hover{text-decoration:underline}
+.md-body blockquote{border-left:3px solid var(--accent);padding:5px 14px;color:var(--muted2);margin:10px 0;background:var(--accentg);border-radius:0 var(--r) var(--r) 0}
+.md-body strong{color:var(--text);font-weight:700}
+.md-body hr{border:none;border-top:1px solid var(--border);margin:16px 0}
+.md-body table{width:100%;border-collapse:collapse;font-size:13px;margin:10px 0}
+.md-body th{background:var(--surf2);padding:7px 11px;text-align:left;border:1px solid var(--border);font-size:12px;font-weight:600}
+.md-body td{padding:6px 11px;border:1px solid var(--border)}
+
+/* ── Graph ── */
+#graph-svg-container{width:100%;height:calc(100vh - var(--th) - 22px - 96px);background:var(--surf);border:1px solid var(--border);border-radius:var(--r2);overflow:hidden;position:relative;box-shadow:var(--shadow)}
+.graph-tooltip{position:fixed;background:var(--bg2);border:1px solid var(--border2);border-radius:var(--r);padding:10px 13px;font-size:12px;pointer-events:none;display:none;max-width:260px;z-index:1000;box-shadow:var(--shadow2)}
+.graph-controls{position:absolute;top:12px;right:12px;display:flex;gap:5px;z-index:5}
+.graph-legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:10px}
+.legend-item{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.legend-dot{width:9px;height:9px;border-radius:50%;flex-shrink:0}
+
+/* ── Chunk pill ── */
+.chunk-pill{display:inline-block;padding:2px 8px;background:var(--accentg);border-radius:4px;font-family:var(--mono);font-size:11px;color:var(--accent2);margin-bottom:6px;border-left:2px solid var(--accent)}
+.chunk-block{margin-bottom:10px;border-radius:var(--r);overflow:hidden;border:1px solid var(--border)}
+.chunk-block[data-section].section-flash{animation:sFlash 2.5s ease forwards}
+
+/* ── Search ── */
+.search-bar{display:flex;gap:8px;align-items:center;margin-bottom:16px}
+.result-card{background:var(--surf);border:1px solid var(--border);border-radius:var(--r2);padding:14px 16px;margin-bottom:8px;transition:border-color .15s,box-shadow .15s;box-shadow:var(--shadow)}
+.result-card:hover{border-color:var(--accent2);box-shadow:var(--shadow2)}
+.result-header{display:flex;align-items:center;gap:7px;margin-bottom:8px}
+.result-section{font-size:11px;color:var(--muted);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.result-score{font-size:11px;font-weight:700;padding:2px 7px;background:var(--accentg);color:var(--accent);border-radius:20px}
+.result-content{font-family:var(--mono);font-size:11.5px;color:var(--muted2);line-height:1.55;white-space:pre-wrap;overflow:hidden;max-height:110px;position:relative}
+.result-content::after{content:'';position:absolute;bottom:0;left:0;right:0;height:24px;background:linear-gradient(transparent,var(--surf))}
+.result-bar{height:2px;background:var(--border);border-radius:1px;margin-top:10px}
+.result-bar-fill{height:100%;border-radius:1px;background:linear-gradient(90deg,var(--success),var(--accent2))}
+
+/* ── Metrics ── */
+.metrics-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:18px}
+.metric-card{background:var(--surf);border:1px solid var(--border);border-radius:var(--r2);padding:16px 18px;box-shadow:var(--shadow)}
+.metric-val{font-size:28px;font-weight:900;color:var(--text);line-height:1}
+.metric-label{font-size:11px;color:var(--muted);margin-top:4px;text-transform:uppercase;letter-spacing:.4px;font-weight:500}
+.metric-sub{font-size:12px;font-weight:600;margin-top:5px}
+.metric-sub.good{color:var(--success)}
+.metric-sub.info{color:var(--accent2)}
+.chart-card{background:var(--surf);border:1px solid var(--border);border-radius:var(--r2);padding:16px;box-shadow:var(--shadow)}
+.chart-title{font-size:12px;font-weight:600;color:var(--muted2);text-transform:uppercase;letter-spacing:.4px;margin-bottom:12px}
+
+/* ── Inject ── */
+.inject-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;height:calc(100vh - var(--th) - 22px - 80px)}
+.inject-panel{background:var(--surf);border:1px solid var(--border);border-radius:var(--r2);display:flex;flex-direction:column;overflow:hidden;box-shadow:var(--shadow)}
+.inject-panel-header{padding:12px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;background:var(--surf2)}
+.inject-panel-title{font-size:12px;font-weight:600;color:var(--muted2);text-transform:uppercase;letter-spacing:.4px}
+.inject-panel-body{flex:1;overflow-y:auto;padding:14px}
+.inject-footer{padding:10px 16px;border-top:1px solid var(--border);display:flex;gap:8px;align-items:center;background:var(--surf2)}
+
+/* ── DB ── */
+.db-toolbar{display:flex;gap:8px;margin-bottom:10px;align-items:center;flex-wrap:wrap}
+.pagination{display:flex;align-items:center;gap:8px;padding:10px 14px;font-size:12px;color:var(--muted)}
+.form-row{margin-bottom:12px}
+
+/* ── Spinner / Loading ── */
+.spinner{display:inline-block;width:15px;height:15px;border:2px solid var(--border2);border-top-color:var(--accent);border-radius:50%;animation:spin .6s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.loading-overlay{display:flex;align-items:center;justify-content:center;gap:10px;padding:40px;color:var(--muted);font-size:13px}
+.empty-state{text-align:center;padding:50px 20px;color:var(--muted)}
+.empty-icon{font-size:36px;margin-bottom:10px}
+
+/* ── Toasts ── */
+#toasts{position:fixed;bottom:18px;right:18px;z-index:9999;display:flex;flex-direction:column;gap:7px}
+.toast{padding:10px 15px;background:var(--bg2);border:1px solid var(--border2);border-radius:var(--r);font-size:13px;animation:toastIn .2s;min-width:220px;max-width:340px;box-shadow:var(--shadow2)}
+.toast-ok{border-left:3px solid var(--success)}
+.toast-err{border-left:3px solid var(--danger)}
+.toast-info{border-left:3px solid var(--accent)}
+@keyframes toastIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+
+/* ── Utils ── */
+.flex{display:flex}.gap-8{gap:8px}.gap-12{gap:12px}.items-center{align-items:center}
+.mt-8{margin-top:8px}.mt-12{margin-top:12px}.mt-16{margin-top:16px}
+.mb-8{margin-bottom:8px}.mb-12{margin-bottom:12px}.mb-16{margin-bottom:16px}
+.text-sm{font-size:12px}.text-muted{color:var(--muted)}.text-success{color:var(--success)}.text-danger{color:var(--danger)}
+.mono{font-family:var(--mono);font-size:12px}.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.w-full{width:100%}
+
+/* ── Shimmer globale ── */
+#shimmer-global{position:fixed;inset:0;pointer-events:none;z-index:9998;overflow:hidden}
+#shimmer-global::before{
+  content:'';position:absolute;top:0;left:0;
+  width:55%;height:100%;
+  background:linear-gradient(to right,
+    transparent 0%,
+    rgba(255,255,255,0.04) 35%,
+    rgba(255,255,255,0.07) 50%,
+    rgba(255,255,255,0.04) 65%,
+    transparent 100%);
+  transform:translateX(-160%) skewX(-18deg);
+  animation:shimmerGlobal 9s ease-in-out infinite;
+  will-change:transform;
+}
+[data-theme="dark"] #shimmer-global::before{
+  background:linear-gradient(to right,
+    transparent 0%,
+    rgba(255,255,255,0.015) 35%,
+    rgba(255,255,255,0.03) 50%,
+    rgba(255,255,255,0.015) 65%,
+    transparent 100%);
+}
+@keyframes shimmerGlobal{
+  0%  {transform:translateX(-160%) skewX(-18deg)}
+  100%{transform:translateX(290%) skewX(-18deg)}
+}
+
+/* ── SNA ── */
+.sna-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:16px}
+.sna-tables{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.sna-table-card{background:var(--surf);border:1px solid var(--border);border-radius:var(--r2);overflow:hidden;box-shadow:var(--shadow)}
+.sna-table-header{padding:11px 14px;background:var(--surf2);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:7px}
+.sna-table-title{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--muted2)}
+.sna-table-desc{font-size:10px;color:var(--muted)}
+.rank-row{display:flex;align-items:center;gap:8px;padding:7px 12px;border-bottom:1px solid var(--border);cursor:pointer;transition:background .1s}
+.rank-row:last-child{border-bottom:none}
+.rank-row:hover{background:var(--surf2)}
+.rank-num{font-size:11px;font-weight:700;color:var(--muted);width:18px;text-align:right;flex-shrink:0}
+.rank-bar-wrap{flex:1;height:5px;background:var(--border);border-radius:3px;overflow:hidden}
+.rank-bar-fill{height:100%;border-radius:3px;transition:width .4s}
+.rank-score{font-size:10px;font-family:var(--mono);color:var(--muted);width:54px;text-align:right;flex-shrink:0}
+.rank-label{font-size:12px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.rank-file{font-size:10px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+</style>
+</head>
+<body>
+<div id="app">
+
+<!-- ═══ SIDEBAR ═══ -->
+<nav id="sidebar">
+  <div class="sb-brand">
+    <div class="sb-hamburger" onclick="toggleSidebar()" title="Apri/chiudi sidebar">
+      <span></span><span></span><span></span>
+    </div>
+    <div class="sb-brand-text">
+      <div class="brand-logo">CRAG</div>
+      <div class="brand-tagline">Claude RAG UI</div>
+    </div>
+  </div>
+  <div class="sb-nav">
+    <div class="nav-section-label">Knowledge</div>
+    <div class="nav-item active" data-view="kb" title="Base di Conoscenza"><span class="nav-icon">📚</span><span class="nav-label"> Base di Conoscenza</span></div>
+    <div class="nav-item" data-view="graph" title="Grafo KB"><span class="nav-icon">🕸️</span><span class="nav-label"> Grafo KB</span></div>
+    <div class="nav-section-label">Dati</div>
+    <div class="nav-item" data-view="db" title="Database &amp; Chunks"><span class="nav-icon">🗄️</span><span class="nav-label"> Database &amp; Chunks</span></div>
+    <div class="nav-section-label">Tools</div>
+    <div class="nav-item" data-view="search" title="Ricerca Semantica"><span class="nav-icon">🔍</span><span class="nav-label"> Ricerca Semantica</span></div>
+    <div class="nav-item" data-view="inject" title="Inietta Conoscenza"><span class="nav-icon">✏️</span><span class="nav-label"> Inietta Conoscenza</span></div>
+    <div class="nav-section-label">Analytics</div>
+    <div class="nav-item" data-view="stats" title="Token &amp; Savings"><span class="nav-icon">📊</span><span class="nav-label"> Token &amp; Savings</span></div>
+    <div class="nav-item" data-view="sna" title="Network Analysis"><span class="nav-icon">🔬</span><span class="nav-label"> Network Analysis</span></div>
+  </div>
+  <div class="sb-footer">CRAG · MiniLM-L12-v2</div>
+</nav>
+
+<!-- ═══ MAIN ═══ -->
+<div id="main-wrap">
+
+  <!-- TOPBAR -->
+  <header id="topbar">
+    <span class="tb-brand">CRAG</span>
+    <div class="tb-sep"></div>
+    <div class="tb-pill"><span class="tb-pill-val" id="stat-files">—</span><span class="tb-pill-label">file</span></div>
+    <div class="tb-pill"><span class="tb-pill-val" id="stat-chunks">—</span><span class="tb-pill-label">chunk</span></div>
+    <div class="tb-pill"><span class="tb-pill-val" id="stat-searches">—</span><span class="tb-pill-label">ricerche</span></div>
+    <div class="tb-pill"><span class="tb-pill-val" id="stat-last">—</span><span class="tb-pill-label">indice</span></div>
+    <div class="spacer"></div>
+    <div id="stale-badge" onclick="syncStale()">⚠ <span id="stale-count">0</span> stale</div>
+    <button class="btn btn-ghost btn-sm" onclick="syncStale()">🔄 Sync</button>
+    <button class="btn btn-primary btn-sm" id="btn-reindex" onclick="fullReindex()">⚡ Reindex</button>
+    <button class="btn btn-icon btn-sm" onclick="toggleTheme()" title="Tema" id="btn-theme">🌙</button>
+  </header>
+
+  <main id="main">
+
+    <!-- ══ KB ══ -->
+    <div class="view active" id="view-kb">
+      <div class="view-header flex items-center gap-12">
+        <div><div class="view-title">📚 Base di Conoscenza</div><div class="view-sub">File Markdown indicizzati</div></div>
+        <div class="spacer"></div>
+        <select class="select" id="kb-type-filter" onchange="filterFiles()">
+          <option value="">Tutti i tipi</option>
+          <option value="schema">Schema</option>
+          <option value="reference">Reference</option>
+          <option value="project">Project</option>
+          <option value="other">Other</option>
+        </select>
+      </div>
+      <div id="kb-layout">
+        <div id="kb-file-list">
+          <div class="file-search">
+            <input class="inp" id="kb-search" placeholder="🔎 Cerca file…" oninput="filterFiles()" style="font-size:12px;padding:5px 9px">
+          </div>
+          <div id="file-list-inner"></div>
+        </div>
+        <div id="kb-content-pane">
+          <div class="empty-state"><div class="empty-icon">📄</div><div>Seleziona un file dalla lista</div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══ GRAPH ══ -->
+    <div class="view" id="view-graph">
+      <div class="view-header flex items-center gap-12">
+        <div><div class="view-title">🕸️ Grafo della KB</div><div class="view-sub">Nodi = sezioni · dimensione = n° sub-chunk · click = apre la sezione nel file</div></div>
+        <div class="spacer"></div>
+        <div class="flex gap-8 items-center" id="graph-controls">
+          <label style="font-size:11px;color:var(--muted);white-space:nowrap">Similarità semantica</label>
+          <input type="range" id="sim-slider" min="50" max="95" value="70" step="5"
+            style="width:90px;accent-color:var(--accent);cursor:pointer" oninput="onSimSlider(this.value)">
+          <span id="sim-val" style="font-size:11px;font-weight:700;color:var(--accent);width:34px">0.70</span>
+          <button class="btn btn-primary btn-xs" id="btn-sim" onclick="loadSimEdges()">Aggiorna</button>
+          <div style="width:1px;height:16px;background:var(--border)"></div>
+          <label style="font-size:11px;color:var(--muted);white-space:nowrap">Colora per</label>
+          <select class="select" id="graph-color-by" onchange="applyGraphColoring(this.value)" style="font-size:11px;padding:4px 7px">
+            <option value="file">File</option>
+            <option value="degree">Degree</option>
+            <option value="pagerank">PageRank</option>
+            <option value="betweenness">Betweenness</option>
+            <option value="clustering">Clustering</option>
+          </select>
+          <div style="width:1px;height:16px;background:var(--border)"></div>
+          <button class="btn btn-ghost btn-xs" onclick="graphZoomIn()">＋</button>
+          <button class="btn btn-ghost btn-xs" onclick="graphZoomOut()">－</button>
+          <button class="btn btn-ghost btn-xs" onclick="graphReset()">↺</button>
+          <button class="btn btn-ghost btn-xs" id="btn-labels" onclick="toggleLabels()">Etichette</button>
+        </div>
+      </div>
+      <div style="position:relative">
+        <div id="graph-svg-container"><div class="loading-overlay"><div class="spinner"></div> Caricamento grafo…</div></div>
+      </div>
+      <div class="graph-legend mt-8">
+        <div class="legend-item"><div class="legend-dot" style="background:var(--schema)"></div> Schema</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--ref)"></div> Reference</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--proj)"></div> Project</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--other)"></div> Other</div>
+        <div style="width:1px;height:14px;background:var(--border);margin:0 6px"></div>
+        <div class="legend-item"><svg width="24" height="10"><line x1="0" y1="5" x2="24" y2="5" stroke="#f59e0b" stroke-width="1.5"/></svg> Similarità semantica (cosine ≥ soglia)</div>
+        <span class="text-muted text-sm" style="margin-left:6px">· dimensione nodo = n° sub-chunk · click → apre sezione</span>
+        <span id="sim-edge-count" class="text-muted text-sm" style="margin-left:8px"></span>
+      </div>
+    </div>
+
+    <!-- ══ DB ══ -->
+    <div class="view" id="view-db">
+      <div class="view-header"><div class="view-title">🗄️ Database &amp; Chunks</div><div class="view-sub">Indice SQLite — chunks e search_stats</div></div>
+      <div class="tabs">
+        <div class="tab active" onclick="switchDbTab('chunks',this)">Chunks</div>
+        <div class="tab" onclick="switchDbTab('history',this)">Cronologia Ricerche</div>
+      </div>
+      <div id="db-chunks">
+        <div class="db-toolbar">
+          <input class="inp" id="chunk-q" placeholder="🔎 Filtra contenuto…" style="max-width:280px;font-size:12px" oninput="debounce(loadChunks,400)()">
+          <select class="select" id="chunk-file" onchange="loadChunks()"><option value="">Tutti i file</option></select>
+          <div class="spacer"></div>
+          <span class="text-sm text-muted" id="chunk-total"></span>
+        </div>
+        <div class="tbl-wrap">
+          <table class="tbl">
+            <thead><tr><th style="width:38px">#</th><th>File</th><th>Sezione</th><th>Preview</th><th>Data</th></tr></thead>
+            <tbody id="chunk-tbody"></tbody>
+          </table>
+          <div class="pagination" id="chunk-pagination"></div>
+        </div>
+      </div>
+      <div id="db-history" style="display:none">
+        <div class="db-toolbar"><div class="spacer"></div><span class="text-sm text-muted" id="hist-total"></span></div>
+        <div class="tbl-wrap">
+          <table class="tbl">
+            <thead><tr><th style="width:38px">#</th><th>Data/ora</th><th>Sorgente</th><th>Query</th><th>Chunk</th><th>Tok serviti</th><th>Tok risparmiati</th></tr></thead>
+            <tbody id="hist-tbody"></tbody>
+          </table>
+          <div class="pagination" id="hist-pagination"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══ SEARCH ══ -->
+    <div class="view" id="view-search">
+      <div class="view-header"><div class="view-title">🔍 Ricerca Semantica</div><div class="view-sub">Cosine similarity · paraphrase-multilingual-MiniLM-L12-v2</div></div>
+      <div class="search-bar">
+        <input class="inp" id="search-q" placeholder="Query in linguaggio naturale…" style="flex:1" onkeydown="if(event.key==='Enter')doSearch()">
+        <select class="select" id="search-topk" style="width:auto">
+          <option value="3">top 3</option><option value="5" selected>top 5</option><option value="7">top 7</option><option value="10">top 10</option>
+        </select>
+        <button class="btn btn-primary" onclick="doSearch()" id="btn-search">🔍 Cerca</button>
+      </div>
+      <div class="text-sm text-muted mb-12" style="font-style:italic">Prima ricerca carica il modello (~3s).</div>
+      <div id="search-results"></div>
+    </div>
+
+    <!-- ══ INJECT ══ -->
+    <div class="view" id="view-inject">
+      <div class="view-header"><div class="view-title">✏️ Inietta Conoscenza</div><div class="view-sub">Crea o modifica file MD · reindex automatico</div></div>
+      <div class="inject-grid">
+        <div class="inject-panel">
+          <div class="inject-panel-header">
+            <span class="inject-panel-title">Editor</span>
+            <select class="select" id="inject-existing" onchange="loadExistingFile()" style="font-size:12px;max-width:180px"><option value="">— Nuovo file —</option></select>
+          </div>
+          <div class="inject-panel-body">
+            <div class="form-row flex gap-8">
+              <div style="flex:1"><label class="label">Nome file (.md)</label><input class="inp" id="inject-filename" placeholder="es. reference_nuovo_topic" style="font-family:var(--mono);font-size:12px"></div>
+              <div style="width:130px"><label class="label">Tipo</label><select class="select w-full" id="inject-type" onchange="updateFilenamePrefix()"><option value="reference">reference_</option><option value="schema">schema_</option><option value="project">project_</option><option value="other">—</option></select></div>
+            </div>
+            <div class="form-row"><label class="label">Descrizione (frontmatter)</label><input class="inp" id="inject-desc" placeholder="Breve descrizione" style="font-size:12px"></div>
+            <div class="form-row"><label class="label">Contenuto Markdown</label><textarea class="inp textarea" id="inject-content" placeholder="# Titolo&#10;&#10;## Sezione&#10;&#10;Contenuto..." oninput="updatePreview()"></textarea></div>
+          </div>
+          <div class="inject-footer">
+            <button class="btn btn-ghost btn-sm" onclick="insertTemplate()">📋 Template</button>
+            <div class="spacer"></div>
+            <button class="btn btn-success" id="btn-inject" onclick="doInject()">💾 Salva &amp; Reindex</button>
+          </div>
+        </div>
+        <div class="inject-panel">
+          <div class="inject-panel-header"><span class="inject-panel-title">Preview Markdown</span><span class="text-sm text-muted" id="inject-preview-info"></span></div>
+          <div class="inject-panel-body"><div class="md-body" id="inject-preview"><div class="empty-state"><div class="empty-icon">👁️</div><div>Preview in tempo reale</div></div></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══ STATS ══ -->
+    <div class="view" id="view-stats">
+      <div class="view-header"><div class="view-title">📊 Token &amp; Savings</div><div class="view-sub">Risparmio token RAG vs lettura file completa</div></div>
+      <div class="metrics-grid" id="metrics-grid"><div class="loading-overlay" style="grid-column:1/-1"><div class="spinner"></div></div></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:18px">
+        <div class="chart-card"><div class="chart-title">Chunk per file (top 15)</div><canvas id="chart-chunks" height="220"></canvas></div>
+        <div class="chart-card"><div class="chart-title">Token risparmiati per sorgente</div><canvas id="chart-by-source" height="220"></canvas></div>
+      </div>
+      <div class="card"><div class="chart-title mb-12">Dettaglio per sorgente</div>
+        <div class="tbl-wrap" style="border:none;background:transparent;box-shadow:none">
+          <table class="tbl"><thead><tr><th>Sorgente</th><th>Ricerche</th><th>Token full</th><th>Token RAG</th><th>Risparmiati</th><th>Riduzione</th></tr></thead>
+          <tbody id="savings-tbody"></tbody></table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══ SNA ══ -->
+    <div class="view" id="view-sna">
+      <div class="view-header flex items-center gap-12">
+        <div><div class="view-title">🔬 Network Analysis</div><div class="view-sub">Centralità dei chunk · Degree · PageRank · Betweenness · Clustering</div></div>
+        <div class="spacer"></div>
+        <label style="font-size:11px;color:var(--muted)">Soglia semantica</label>
+        <input type="range" id="sna-slider" min="50" max="95" value="75" step="5"
+          style="width:80px;accent-color:var(--accent)" oninput="document.getElementById('sna-thr-val').textContent=(this.value/100).toFixed(2)">
+        <span id="sna-thr-val" style="font-size:11px;font-weight:700;color:var(--accent);width:32px">0.75</span>
+        <button class="btn btn-primary btn-sm" id="btn-sna" onclick="loadSNA()">⚡ Calcola</button>
+      </div>
+      <div id="sna-content">
+        <div class="empty-state"><div class="empty-icon">🔬</div><div class="text-muted">Premi Calcola per avviare l'analisi</div></div>
+      </div>
+    </div>
+
+  </main>
+</div>
+</div><!-- /app -->
+<div id="shimmer-global" aria-hidden="true"></div>
+<div id="toasts"></div>
+<div id="graph-tooltip" class="graph-tooltip" style="position:fixed;z-index:9999"></div>
+
+<script>
+/* ═══════════════════════════════════════════════════════════
+   CRAG Core JS
+═══════════════════════════════════════════════════════════ */
+const state = {
+  files: [], activeFile: null, currentView: 'kb',
+  graphLoaded: false, graphZoom: null, graphSvg: null, labelsVisible: false,
+  chunksPage: 1, histPage: 1, charts: {},
+};
+
+// ── Sidebar toggle ─────────────────────────────────────────
+function toggleSidebar() {
+  const sb = document.getElementById('sidebar');
+  sb.classList.toggle('collapsed');
+  localStorage.setItem('crag-sb', sb.classList.contains('collapsed') ? '1' : '0');
+}
+(function initSidebar() {
+  if (localStorage.getItem('crag-sb') === '1') {
+    document.getElementById('sidebar').classList.add('collapsed');
+  }
+})();
+
+// ── Theme ──────────────────────────────────────────────────
+function toggleTheme() {
+  const cur = document.documentElement.dataset.theme;
+  const next = cur === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  document.getElementById('btn-theme').textContent = next === 'dark' ? '☀️' : '🌙';
+  localStorage.setItem('crag-theme', next);
+}
+(function initTheme() {
+  const saved = localStorage.getItem('crag-theme') || 'light';
+  document.documentElement.dataset.theme = saved;
+  document.getElementById('btn-theme').textContent = saved === 'dark' ? '☀️' : '🌙';
+})();
+
+// ── Marked: custom renderer adds id to h2 ──────────────────
+marked.use({
+  renderer: {
+    heading({ text, depth }) {
+      if (depth === 2) {
+        const id = 'ms-' + text.toLowerCase().replace(/[^a-z0-9À-ɏ]+/gi, '-').replace(/^-|-$/g, '');
+        return `<h2 id="${id}">${text}</h2>`;
+      }
+      return false;
+    }
+  }
+});
+
+// ── API ────────────────────────────────────────────────────
+async function api(path, opts = {}) {
+  const { method = 'GET', json } = opts;
+  const res = await fetch(path, { method, headers: json ? {'Content-Type':'application/json'} : {}, body: json ? JSON.stringify(json) : undefined });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+// ── Toast ──────────────────────────────────────────────────
+function toast(msg, type = 'info') {
+  const d = document.createElement('div');
+  d.className = `toast toast-${type==='ok'?'ok':type==='error'?'err':'info'}`;
+  d.textContent = msg;
+  document.getElementById('toasts').appendChild(d);
+  setTimeout(() => d.remove(), 4500);
+}
+
+// ── Debounce ───────────────────────────────────────────────
+function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+
+// ── Navigation ─────────────────────────────────────────────
+function navigate(view) {
+  document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  document.getElementById(`view-${view}`).classList.add('active');
+  document.querySelector(`[data-view="${view}"]`).classList.add('active');
+  state.currentView = view;
+  if (view === 'kb'    && !state.files.length) loadFiles();
+  if (view === 'graph' && !state.graphLoaded)  loadGraph();
+  if (view === 'db')   loadChunks();
+  if (view === 'stats') loadStats();
+  if (view === 'inject') loadInjectDropdown();
+}
+document.querySelectorAll('.nav-item').forEach(el => el.addEventListener('click', () => navigate(el.dataset.view)));
+
+// ── Topbar ─────────────────────────────────────────────────
+async function loadTopbarStats() {
+  try {
+    const s = await api('/api/stats');
+    document.getElementById('stat-files').textContent   = s.total_files;
+    document.getElementById('stat-chunks').textContent  = s.total_chunks.toLocaleString('it');
+    document.getElementById('stat-searches').textContent = s.searches.toLocaleString('it');
+    document.getElementById('stat-last').textContent    = s.last_indexed;
+  } catch(e) {}
+  try {
+    state.files = await api('/api/files');
+    const stale = state.files.filter(f => f.stale);
+    const badge = document.getElementById('stale-badge');
+    if (stale.length) { badge.style.display = 'flex'; document.getElementById('stale-count').textContent = stale.length; }
+    else badge.style.display = 'none';
+    if (state.currentView === 'kb') renderFileList(state.files);
+  } catch(e) {}
+}
+
+async function fullReindex() {
+  const btn = document.getElementById('btn-reindex');
+  btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Reindex…';
+  try {
+    const r = await api('/api/reindex', {method:'POST', json:{force:false}});
+    toast(`✅ ${r.updated} file aggiornati, ${r.total_chunks} chunk totali`, 'ok');
+    loadTopbarStats(); state.graphLoaded = false;
+  } catch(e) { toast('Errore: '+e.message, 'error'); }
+  finally { btn.disabled = false; btn.innerHTML = '⚡ Reindex'; }
+}
+async function syncStale() {
+  try {
+    const r = await api('/api/reindex', {method:'POST', json:{stale_only:true}});
+    toast(`🔄 ${r.updated} file aggiornati`, 'ok');
+    loadTopbarStats(); state.graphLoaded = false;
+  } catch(e) { toast('Errore: '+e.message, 'error'); }
+}
+
+// ═══════════════════════════════════════════════════════════
+// KB VIEW
+// ═══════════════════════════════════════════════════════════
+function fileTypeBadge(type) {
+  const cls = {schema:'badge-schema',reference:'badge-reference',project:'badge-project',other:'badge-other'};
+  return `<span class="badge ${cls[type]||'badge-other'}">${type}</span>`;
+}
+async function loadFiles() {
+  try { state.files = await api('/api/files'); renderFileList(state.files); populateChunkFileFilter(state.files); }
+  catch(e) { toast('Errore: '+e.message, 'error'); }
+}
+function filterFiles() {
+  const q = document.getElementById('kb-search').value.toLowerCase();
+  const t = document.getElementById('kb-type-filter').value;
+  renderFileList(state.files.filter(f => (f.name.toLowerCase().includes(q)||f.description.toLowerCase().includes(q)) && (!t||f.type===t)));
+}
+function renderFileList(files) {
+  const el = document.getElementById('file-list-inner');
+  if (!files.length) { el.innerHTML = '<div class="empty-state" style="padding:20px"><div class="text-muted text-sm">Nessun file</div></div>'; return; }
+  el.innerHTML = files.map(f => `
+    <div class="file-item ${state.activeFile===f.name?'active':''}" onclick="openFile('${f.name}')">
+      <div class="file-item-body">
+        <div class="file-item-name">${f.name.replace('.md','')}</div>
+        <div class="file-item-meta">${fileTypeBadge(f.type)} ${f.stale?'<span class="badge badge-warn" style="font-size:9px">stale</span>':''}</div>
+      </div>
+      <div class="file-item-cnt">${f.chunks}</div>
+    </div>`).join('');
+}
+async function openFile(name) {
+  state.activeFile = name;
+  document.querySelectorAll('.file-item').forEach(el =>
+    el.classList.toggle('active', el.querySelector('.file-item-name')?.textContent === name.replace('.md','')));
+  const pane = document.getElementById('kb-content-pane');
+  pane.innerHTML = '<div class="loading-overlay"><div class="spinner"></div></div>';
+  try {
+    const data = await api(`/api/files/${encodeURIComponent(name)}`);
+    const file = state.files.find(f => f.name === name) || {};
+    pane.innerHTML = `
+      <div class="mb-12">
+        <div class="flex items-center gap-8 mb-8">
+          ${fileTypeBadge(file.type||'other')}
+          ${file.stale?'<span class="badge badge-warn">⚠ Stale</span>':''}
+          <span class="text-sm text-muted">${file.chunks||0} chunk · ${((file.size_bytes||0)/1024).toFixed(1)} KB · ${file.mtime_str||''}</span>
+        </div>
+        ${file.description?`<div class="text-sm text-muted" style="font-style:italic">${escHtml(file.description)}</div>`:''}
+      </div>
+      <div class="tabs" style="margin-bottom:0" id="kb-tabs">
+        <div class="tab active" onclick="switchKbTab('md',this)" id="kbt-md">Markdown</div>
+        <div class="tab" onclick="switchKbTab('chunks',this)" id="kbt-chunks">Chunk (${data.chunks.length})</div>
+      </div>
+      <div id="kb-tab-md" style="padding-top:16px">
+        <div class="md-body">${marked.parse(data.content)}</div>
+      </div>
+      <div id="kb-tab-chunks" style="display:none;padding-top:16px">
+        ${data.chunks.map(c => `
+          <div class="chunk-block" data-section="${escAttr(c.section)}" data-chunk-id="${c.id}">
+            <div style="padding:6px 10px;background:var(--surf2);border-bottom:1px solid var(--border)">
+              <span class="chunk-pill">#${c.id}</span>
+              <span class="text-sm text-muted" style="margin-left:6px">${escHtml(c.section)}</span>
+            </div>
+            <pre style="padding:10px 12px;font-family:var(--mono);font-size:11.5px;color:var(--muted2);overflow-x:auto;white-space:pre-wrap;margin:0">${escHtml(c.content)}</pre>
+          </div>`).join('')}
+      </div>`;
+  } catch(e) { pane.innerHTML = `<div class="text-danger text-sm" style="padding:20px">Errore: ${e.message}</div>`; }
+}
+function switchKbTab(tab, el) {
+  document.querySelectorAll('#kb-tabs .tab').forEach(t => t.classList.remove('active'));
+  el.classList.add('active');
+  document.getElementById('kb-tab-md').style.display     = tab==='md'     ? '' : 'none';
+  document.getElementById('kb-tab-chunks').style.display  = tab==='chunks' ? '' : 'none';
+}
+
+// ═══════════════════════════════════════════════════════════
+// GRAPH VIEW — sezioni come nodi
+// ═══════════════════════════════════════════════════════════
+const TYPE_COLORS_CSS = { schema: '--schema', reference: '--ref', project: '--proj', other: '--other' };
+
+function getCSSVar(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+async function loadGraph() {
+  const container = document.getElementById('graph-svg-container');
+  container.innerHTML = '<div class="loading-overlay"><div class="spinner"></div> Caricamento grafo…</div>';
+  try {
+    const data = await api('/api/graph');
+    renderGraph(data, container);
+    state.graphLoaded = true;
+    state.snaData = null;
+    document.getElementById('graph-color-by').value = 'file';
+    loadSimEdges();   // carica subito archi cross-file alla soglia default
+  } catch(e) { container.innerHTML = `<div class="text-danger text-sm" style="padding:20px">Errore: ${e.message}</div>`; }
+}
+
+function onSimSlider(v) {
+  document.getElementById('sim-val').textContent = (v/100).toFixed(2);
+}
+
+async function loadSimEdges() {
+  if (!state.graphG) return;
+  const threshold = parseFloat(document.getElementById('sim-slider').value) / 100;
+  const btn = document.getElementById('btn-sim');
+  btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>';
+  try {
+    const data = await api(`/api/graph-similarity?threshold=${threshold}&top_per_node=3`);
+
+    // Rimuovi il <g> padre precedente (non solo le line)
+    if (state.simG) state.simG.remove();
+
+    // Crea nuovo <g> PRIMA del node-layer → archi sotto i nodi
+    state.simG = state.graphG.insert('g', '.node-layer');
+    state.simLinkSel = state.simG
+      .selectAll('line').data(data.edges).enter().append('line')
+      .attr('stroke', '#f59e0b')
+      .attr('stroke-width', d => 1.5 + (d.score - threshold) * 8)
+      .attr('stroke-opacity', d => 0.55 + (d.score - threshold) * 2);
+
+    // Funzione di aggiornamento posizioni
+    state.simUpdate = () => {
+      state.simLinkSel
+        .attr('x1', d => (state.nodeById[d.source] || {}).x || 0)
+        .attr('y1', d => (state.nodeById[d.source] || {}).y || 0)
+        .attr('x2', d => (state.nodeById[d.target] || {}).x || 0)
+        .attr('y2', d => (state.nodeById[d.target] || {}).y || 0);
+    };
+
+    // Aggiorna subito (la sim potrebbe essere ferma)
+    state.simUpdate();
+    // Riavvia brevemente la sim per animare il settle
+    if (state.simRestart) state.simRestart();
+
+    document.getElementById('sim-edge-count').textContent = `${data.count} archi semantici`;
+    if (!data.count) toast('Nessun arco a questa soglia — abbassa lo slider', 'info');
+    else toast(`${data.count} archi cross-file (soglia ${threshold.toFixed(2)})`, 'ok');
+  } catch(e) { toast('Errore: ' + e.message, 'error'); }
+  finally { btn.disabled = false; btn.innerHTML = 'Aggiorna'; }
+}
+
+function renderGraph(data, container) {
+  container.innerHTML = '';
+  const W = container.clientWidth  || 900;
+  const H = container.clientHeight || 550;
+
+  const svg = d3.select(container).append('svg').attr('width','100%').attr('height','100%');
+
+  const zoom = d3.zoom().scaleExtent([0.05, 5]).on('zoom', e => {
+    g.attr('transform', e.transform);
+    // Show labels only when zoomed in enough
+    const k = e.transform.k;
+    sectionLabel.attr('display', k > 1.5 ? null : 'none');
+    fileLabel.attr('display', k < 1.8 ? null : 'none');
+  });
+  svg.call(zoom);
+  state.graphZoom = zoom;
+  state.graphSvg  = svg;
+
+  const g = svg.append('g');
+  state.graphG      = g;
+  state.simG        = null;   // parent <g> degli archi semantici
+  state.simLinkSel  = null;
+  state.simUpdate   = null;
+  state.nodeById    = {};
+  state.snaData     = null;
+  state.nodeCircles = null;
+  state.simRestart  = null;
+
+  // Assign a distinct color per file (hue variation within type range)
+  const files = [...new Set(data.nodes.map(n => n.file))];
+  const typeHue = { schema: 218, reference: 258, project: 190, other: 210 };
+  const fileColorMap = {};
+  const byType = {};
+  files.forEach(f => {
+    const t = data.nodes.find(n=>n.file===f)?.type || 'other';
+    byType[t] = (byType[t]||[]);
+    byType[t].push(f);
+  });
+  state.fileColorMap = fileColorMap;
+  Object.entries(byType).forEach(([type, flist]) => {
+    const base = typeHue[type] || 220;
+    const isDark = document.documentElement.dataset.theme === 'dark';
+    flist.forEach((f, i) => {
+      const hue   = (base + i * 22) % 360;
+      const sat   = isDark ? 62 : 55;
+      const light = isDark ? 58 + (i%3)*6 : 44 + (i%3)*5;
+      fileColorMap[f] = `hsl(${hue},${sat}%,${light}%)`;
+    });
+  });
+
+  // Scatter initial positions in a circle by file
+  const filePos = {};
+  files.forEach((f, i) => {
+    const angle = (i / files.length) * 2 * Math.PI - Math.PI / 2;
+    const r = Math.min(W, H) * 0.33;
+    filePos[f] = { x: W/2 + r*Math.cos(angle), y: H/2 + r*Math.sin(angle) };
+  });
+  data.nodes.forEach(d => {
+    const fp = filePos[d.file];
+    d.x = fp.x + (Math.random()-.5)*70;
+    d.y = fp.y + (Math.random()-.5)*70;
+  });
+
+  // Cluster force
+  function clusterForce(alpha) {
+    const cents = {};
+    data.nodes.forEach(d => {
+      if (!cents[d.file]) cents[d.file]={x:0,y:0,n:0};
+      cents[d.file].x+=d.x; cents[d.file].y+=d.y; cents[d.file].n++;
+    });
+    Object.values(cents).forEach(c => { c.x/=c.n; c.y/=c.n; });
+    data.nodes.forEach(d => {
+      const c = cents[d.file];
+      if(c){ d.vx-=(d.x-c.x)*alpha*0.07; d.vy-=(d.y-c.y)*alpha*0.07; }
+    });
+  }
+
+  const nodeR = d => 5 + (d.sub_chunks||1)*1.4;
+
+  const sim = d3.forceSimulation(data.nodes)
+    .force('link', d3.forceLink(data.edges).id(d=>d.id).distance(18).strength(0.8))
+    .force('charge', d3.forceManyBody().strength(-55).distanceMax(200))
+    .force('collision', d3.forceCollide().radius(d => nodeR(d)+3))
+    .force('cluster', clusterForce)
+    .alphaDecay(0.022);
+
+  // Nessun arco sequenziale — solo similarità semantica (caricata via loadSimEdges)
+
+  // Index nodes by id for sim-edge tick updates
+  data.nodes.forEach(d => { state.nodeById[d.id] = d; });
+
+  // Nodes
+  const node = g.append('g').attr('class','node-layer').selectAll('g').data(data.nodes).enter().append('g')
+    .attr('cursor','pointer')
+    .call(d3.drag()
+      .on('start',(e,d)=>{ if(!e.active)sim.alphaTarget(0.3).restart(); d.fx=d.x; d.fy=d.y; })
+      .on('drag', (e,d)=>{ d.fx=e.x; d.fy=e.y; })
+      .on('end',  (e,d)=>{ if(!e.active)sim.alphaTarget(0); d.fx=null; d.fy=null; }))
+    .on('click', (e, d) => goToSection(d))
+    .on('mouseover', (e,d) => showTooltip(e,d))
+    .on('mousemove', e => moveTooltip(e))
+    .on('mouseout', hideTooltip);
+
+  state.nodeCircles = node.append('circle')
+    .attr('r', nodeR)
+    .attr('fill', d => fileColorMap[d.file] || '#888')
+    .attr('fill-opacity', 0.80)
+    .attr('stroke', '#fff').attr('stroke-width', 1).attr('stroke-opacity', 0.15);
+
+  node.on('mouseover', function(e,d){
+    d3.select(this).select('circle').attr('fill-opacity',1).attr('stroke-opacity',0.6).attr('r', nodeR(d)*1.2);
+    showTooltip(e,d);
+  }).on('mouseout', function(e,d){
+    d3.select(this).select('circle').attr('fill-opacity',0.80).attr('stroke-opacity',0.15).attr('r', nodeR(d));
+    hideTooltip();
+  });
+
+  // Section labels (shown at high zoom)
+  const sectionLabel = g.append('g').attr('id','graph-labels').selectAll('text').data(data.nodes).enter().append('text')
+    .text(d => d.label)
+    .attr('font-size', 8).attr('fill', getCSSVar('--text')).attr('fill-opacity', 0.7)
+    .attr('text-anchor','middle').attr('dy', d => nodeR(d)+10).attr('pointer-events','none')
+    .attr('display','none');
+
+  // File name labels (shown at normal zoom, hidden when zoomed in)
+  const centroidData = files.map(f => ({file: f}));
+  const fileLabel = g.append('g').attr('id','file-labels').selectAll('text').data(centroidData).enter().append('text')
+    .attr('font-size', 11).attr('font-weight', 600)
+    .attr('fill', f => fileColorMap[f.file] || '#888').attr('fill-opacity', 0.85)
+    .attr('text-anchor','middle').attr('pointer-events','none');
+
+  sim.on('tick', () => {
+    node.attr('transform',d=>`translate(${d.x},${d.y})`);
+    sectionLabel.attr('x',d=>d.x).attr('y',d=>d.y);
+    if (state.simUpdate) state.simUpdate();
+    // Compute centroids for file labels
+    const cents = {};
+    data.nodes.forEach(d => {
+      if(!cents[d.file]) cents[d.file]={x:0,y:0,n:0,minY:Infinity};
+      cents[d.file].x+=d.x; cents[d.file].y+=d.y; cents[d.file].n++;
+      if(d.y < cents[d.file].minY) cents[d.file].minY=d.y;
+    });
+    fileLabel
+      .attr('x',fd=>{ const c=cents[fd.file]; return c ? c.x/c.n : 0; })
+      .attr('y',fd=>{ const c=cents[fd.file]; return c ? c.minY-16 : 0; })
+      .text(fd => fd.file.replace('.md','').replace(/^(schema_|reference_|project_)/,'').replace(/_/g,' '));
+  });
+
+  // Esponi restart per aggiornare posizioni dopo che la sim è ferma
+  state.simRestart = () => sim.alpha(0.2).restart();
+
+  setTimeout(() => {
+    const b = g.node().getBBox();
+    if(b.width>0){
+      const s = Math.min(0.88*W/b.width, 0.88*H/b.height, 1.5);
+      svg.call(zoom.transform, d3.zoomIdentity.translate(W/2-s*(b.x+b.width/2), H/2-s*(b.y+b.height/2)).scale(s));
+    }
+  }, 3000);
+}
+
+async function goToSection(d) {
+  navigate('kb');
+  await new Promise(r => setTimeout(r, 60));
+  await openFile(d.file);
+  // Try to scroll to the h2 heading in markdown view
+  const rawSection = d.section.replace(/\s*\[\d+\]$/, '').trim();
+  const headings = document.querySelectorAll('#kb-tab-md h2');
+  let found = false;
+  for (const h of headings) {
+    if (h.textContent.trim() === rawSection) {
+      h.scrollIntoView({behavior:'smooth', block:'center'});
+      h.classList.remove('section-flash'); void h.offsetWidth; h.classList.add('section-flash');
+      found = true; break;
+    }
+  }
+  if (!found) {
+    // Fallback: chunks tab
+    switchKbTab('chunks', document.getElementById('kbt-chunks'));
+    await new Promise(r => setTimeout(r, 60));
+    const chunkEl = document.querySelector(`[data-section="${CSS.escape(d.section)}"]`);
+    if (chunkEl) {
+      chunkEl.scrollIntoView({behavior:'smooth', block:'center'});
+      chunkEl.classList.remove('section-flash'); void chunkEl.offsetWidth; chunkEl.classList.add('section-flash');
+    }
+  }
+}
+
+function showTooltip(e, d) {
+  const tt = document.getElementById('graph-tooltip');
+  tt.innerHTML = `
+    <div style="font-size:10px;color:var(--muted);margin-bottom:3px;font-family:var(--mono)">${(d.file||'').replace('.md','')}</div>
+    <strong style="font-size:13px;display:block;margin-bottom:4px">${escHtml(d.section||d.label||'')}</strong>
+    <span style="font-size:11px;color:var(--muted2)">${d.sub_chunks||0} sub-chunk${(d.sub_chunks||0)!==1?'s':''} · click per aprire</span>`;
+  tt.style.display = 'block';
+  moveTooltip(e);
+}
+function moveTooltip(e) {
+  const tt = document.getElementById('graph-tooltip');
+  tt.style.left = (e.clientX + 14) + 'px';
+  tt.style.top  = (e.clientY - 10) + 'px';
+}
+function hideTooltip() { document.getElementById('graph-tooltip').style.display = 'none'; }
+function graphZoomIn()  { state.graphSvg?.call(state.graphZoom?.scaleBy, 1.3); }
+function graphZoomOut() { state.graphSvg?.call(state.graphZoom?.scaleBy, 0.77); }
+function graphReset()   { state.graphSvg?.call(state.graphZoom?.transform, d3.zoomIdentity); }
+function toggleLabels() {
+  state.labelsVisible = !state.labelsVisible;
+  d3.select('#graph-labels').attr('display', state.labelsVisible ? null : 'none');
+  document.getElementById('btn-labels').textContent = state.labelsVisible ? 'Nascondi etichette' : 'Etichette';
+}
+
+// ── SNA coloring nel grafo ──────────────────────────────────
+const SNA_SCALES = {
+  degree:      d3.scaleSequential(d3.interpolateBlues),
+  pagerank:    d3.scaleSequential(d3.interpolatePurples),
+  betweenness: d3.scaleSequential(d3.interpolateYlOrRd),
+  clustering:  d3.scaleSequential(d3.interpolateGreens),
+};
+
+async function applyGraphColoring(metric) {
+  if (!state.nodeCircles) return;
+  if (metric === 'file') {
+    // Torna ai colori per file
+    state.nodeCircles.attr('fill', d => (state.fileColorMap||{})[d.file] || '#888');
+    d3.select('#graph-color-legend').remove();
+    return;
+  }
+  // Carica SNA se non in cache o diversa metrica
+  if (!state.snaData) {
+    const threshold = parseFloat(document.getElementById('sim-slider').value) / 100;
+    try {
+      state.snaData = await api(`/api/graph-sna?threshold=${threshold}`);
+    } catch(e) { toast('Errore SNA: '+e.message, 'error'); return; }
+  }
+  // scores[metric] = {nodeId: normalizedScore 0-1} per tutti i nodi
+  const scoreMap = (state.snaData.scores || {})[metric] || {};
+  const scale = SNA_SCALES[metric].domain([0, 1]);
+
+  const isDark = document.documentElement.dataset.theme === 'dark';
+  const fallback = isDark ? '#2d3446' : '#e2e8f0';
+  state.nodeCircles.attr('fill', d => {
+    const s = scoreMap[d.id];
+    return s !== undefined ? scale(s) : fallback;
+  });
+
+  // Legenda colore
+  d3.select('#graph-color-legend').remove();
+  const legendW = 140, legendH = 12;
+  const svgEl = state.graphSvg.node();
+  const rect = svgEl.getBoundingClientRect();
+  const leg = state.graphSvg.append('g').attr('id','graph-color-legend')
+    .attr('transform', `translate(14, ${rect.height - 44})`);
+  const defs = state.graphSvg.select('defs');
+  defs.select('#leg-grad').remove();
+  const grad = defs.append('linearGradient').attr('id','leg-grad');
+  for (let i=0; i<=10; i++) {
+    grad.append('stop').attr('offset', `${i*10}%`)
+      .attr('stop-color', scale(minScore + (maxScore-minScore)*i/10));
+  }
+  leg.append('rect').attr('width', legendW).attr('height', legendH).attr('rx',3)
+    .attr('fill','url(#leg-grad)').attr('stroke','var(--border)').attr('stroke-width',0.5);
+  const labels = { degree:'Degree', pagerank:'PageRank', betweenness:'Betweenness', clustering:'Clustering' };
+  leg.append('text').attr('y',-4).attr('font-size',9).attr('fill','var(--muted)').text(labels[metric]);
+  leg.append('text').attr('y', legendH+10).attr('font-size',8).attr('fill','var(--muted)').text('basso');
+  leg.append('text').attr('x', legendW).attr('y', legendH+10).attr('font-size',8)
+    .attr('fill','var(--muted)').attr('text-anchor','end').text('alto');
+}
+
+// ═══════════════════════════════════════════════════════════
+// DB VIEW
+// ═══════════════════════════════════════════════════════════
+function switchDbTab(tab, el) {
+  document.querySelectorAll('#view-db .tab').forEach(t => t.classList.remove('active'));
+  el.classList.add('active');
+  document.getElementById('db-chunks').style.display  = tab==='chunks'  ? '' : 'none';
+  document.getElementById('db-history').style.display = tab==='history' ? '' : 'none';
+  if(tab==='chunks')  loadChunks();
+  if(tab==='history') loadHistory();
+}
+function populateChunkFileFilter(files) {
+  document.getElementById('chunk-file').innerHTML = '<option value="">Tutti i file</option>' +
+    files.map(f=>`<option value="${f.name}">${f.name}</option>`).join('');
+}
+async function loadChunks() {
+  const q=document.getElementById('chunk-q').value, file=document.getElementById('chunk-file').value;
+  const tbody=document.getElementById('chunk-tbody');
+  tbody.innerHTML='<tr><td colspan="5"><div class="loading-overlay" style="padding:16px"><div class="spinner"></div></div></td></tr>';
+  try {
+    const d = await api(`/api/chunks?page=${state.chunksPage}&per_page=40&q=${encodeURIComponent(q)}&file=${encodeURIComponent(file)}`);
+    document.getElementById('chunk-total').textContent=`${d.total.toLocaleString('it')} chunk totali`;
+    const clsMap={schema:'badge-schema',reference:'badge-reference',project:'badge-project',other:'badge-other'};
+    tbody.innerHTML=d.rows.map(r=>`<tr>
+      <td class="text-muted mono">${r.id}</td>
+      <td><span class="badge ${clsMap[r.file.split('_')[0]]||'badge-other'}" style="font-size:10px">${r.file.replace('.md','')}</span></td>
+      <td class="text-muted" style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escHtml(r.section)}">${escHtml(r.section)}</td>
+      <td class="mono" style="color:var(--muted2);max-width:380px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escHtml(r.preview)}">${escHtml(r.preview.substring(0,100))}…</td>
+      <td class="text-muted mono" style="white-space:nowrap">${r.mtime}</td>
+    </tr>`).join('');
+    renderPagination('chunk',d.total,d.page,d.per_page);
+  } catch(e) { tbody.innerHTML=`<tr><td colspan="5" class="text-danger">${e.message}</td></tr>`; }
+}
+async function loadHistory() {
+  const tbody=document.getElementById('hist-tbody');
+  tbody.innerHTML='<tr><td colspan="7"><div class="loading-overlay" style="padding:16px"><div class="spinner"></div></div></td></tr>';
+  try {
+    const d=await api(`/api/search-history?page=${state.histPage}&per_page=30`);
+    document.getElementById('hist-total').textContent=`${d.total.toLocaleString('it')} ricerche`;
+    tbody.innerHTML=d.rows.map(r=>`<tr>
+      <td class="text-muted mono">${r.id}</td>
+      <td class="mono text-muted" style="white-space:nowrap">${r.ts}</td>
+      <td><span class="badge badge-blue" style="font-size:10px">${escHtml(r.source)}</span></td>
+      <td style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escHtml(r.query)}">${escHtml(r.query.substring(0,60))}${r.query.length>60?'…':''}</td>
+      <td class="text-muted">${r.chunks_ret}</td>
+      <td class="mono">${r.tok_ret.toLocaleString('it')}</td>
+      <td class="mono text-success">+${r.tok_saved.toLocaleString('it')}</td>
+    </tr>`).join('')||'<tr><td colspan="7" class="text-muted text-sm" style="padding:20px;text-align:center">Nessuna ricerca ancora</td></tr>';
+    renderPagination('hist',d.total,d.page,d.per_page);
+  } catch(e) { tbody.innerHTML=`<tr><td colspan="7" class="text-danger">${e.message}</td></tr>`; }
+}
+function renderPagination(prefix,total,page,perPage) {
+  const pages=Math.ceil(total/perPage);
+  const el=document.getElementById(`${prefix}-pagination`);
+  if(pages<=1){el.innerHTML='';return;}
+  el.innerHTML=`<button class="btn btn-ghost btn-xs" onclick="changePage('${prefix}',${page-1})" ${page<=1?'disabled':''}>‹ Prec</button>
+    <span>Pag. ${page}/${pages}</span>
+    <button class="btn btn-ghost btn-xs" onclick="changePage('${prefix}',${page+1})" ${page>=pages?'disabled':''}>Succ ›</button>`;
+}
+function changePage(prefix,page){if(prefix==='chunk'){state.chunksPage=page;loadChunks();}if(prefix==='hist'){state.histPage=page;loadHistory();}}
+
+// ═══════════════════════════════════════════════════════════
+// SEARCH VIEW
+// ═══════════════════════════════════════════════════════════
+document.getElementById('search-q').addEventListener('keydown', e=>{if(e.key==='Enter')doSearch();});
+async function doSearch() {
+  const q=document.getElementById('search-q').value.trim();
+  if(!q){toast('Inserisci una query','error');return;}
+  const topK=parseInt(document.getElementById('search-topk').value);
+  const btn=document.getElementById('btn-search'), res=document.getElementById('search-results');
+  btn.disabled=true; btn.innerHTML='<span class="spinner"></span> Ricerca…';
+  res.innerHTML='<div class="loading-overlay"><div class="spinner"></div> Calcolo embedding…</div>';
+  try {
+    const results=await api('/api/search',{method:'POST',json:{query:q,top_k:topK}});
+    if(!results.length){res.innerHTML='<div class="empty-state"><div class="empty-icon">🔍</div><div>Nessun risultato</div></div>';return;}
+    const cls={schema:'badge-schema',reference:'badge-reference',project:'badge-project',other:'badge-other'};
+    res.innerHTML=results.map(r=>`
+      <div class="result-card">
+        <div class="result-header">
+          <span class="badge ${cls[r.file.startsWith('schema')?'schema':r.file.startsWith('reference')?'reference':r.file.startsWith('project')?'project':'other']}">${r.file.replace('.md','')}</span>
+          <span class="result-section">› ${escHtml(r.section)}</span>
+          <span class="result-score">${(r.score*100).toFixed(1)}%</span>
+        </div>
+        <div class="result-content mono">${escHtml(r.content)}</div>
+        <div class="result-bar"><div class="result-bar-fill" style="width:${Math.min(r.score*100,100).toFixed(1)}%"></div></div>
+        <div class="mt-8"><button class="btn btn-ghost btn-xs" onclick="navigate('kb');setTimeout(()=>openFile('${r.file}'),60)">📖 Apri file</button></div>
+      </div>`).join('');
+  } catch(e){res.innerHTML=`<div class="text-danger text-sm">Errore: ${e.message}</div>`;}
+  finally{btn.disabled=false;btn.innerHTML='🔍 Cerca';}
+}
+
+// ═══════════════════════════════════════════════════════════
+// INJECT VIEW
+// ═══════════════════════════════════════════════════════════
+async function loadInjectDropdown(){
+  try{
+    const files=await api('/api/files');
+    document.getElementById('inject-existing').innerHTML='<option value="">— Nuovo file —</option>'+
+      files.map(f=>`<option value="${f.name}">${f.name}</option>`).join('');
+  }catch(e){}
+}
+async function loadExistingFile(){
+  const name=document.getElementById('inject-existing').value;
+  if(!name){document.getElementById('inject-filename').value='';document.getElementById('inject-content').value='';updatePreview();return;}
+  try{
+    const d=await api(`/api/files/${encodeURIComponent(name)}`);
+    const stem=name.replace('.md','');
+    document.getElementById('inject-filename').value=stem;
+    document.getElementById('inject-content').value=d.content;
+    const type=stem.startsWith('schema_')?'schema':stem.startsWith('reference_')?'reference':stem.startsWith('project_')?'project':'other';
+    document.getElementById('inject-type').value=type;
+    const m={};
+    if(d.content.startsWith('---')){const end=d.content.indexOf('---',3);if(end>0)d.content.substring(3,end).split('\n').forEach(l=>{if(l.startsWith('description:'))m.desc=l.slice(12).trim().replace(/^"|"$/g,'');});}
+    document.getElementById('inject-desc').value=m.desc||'';
+    updatePreview();
+  }catch(e){toast('Errore: '+e.message,'error');}
+}
+function updateFilenamePrefix(){
+  const type=document.getElementById('inject-type').value;
+  const cur=document.getElementById('inject-filename').value;
+  const stripped=['schema_','reference_','project_'].reduce((s,p)=>s.startsWith(p)?s.slice(p.length):s,cur);
+  document.getElementById('inject-filename').value=(type==='other'?'':type+'_')+stripped;
+}
+function updatePreview(){
+  const c=document.getElementById('inject-content').value;
+  document.getElementById('inject-preview').innerHTML=c?`<div class="md-body">${marked.parse(c)}</div>`:'<div class="empty-state"><div class="empty-icon">👁️</div><div>Preview in tempo reale</div></div>';
+  document.getElementById('inject-preview-info').textContent=c?`${c.split(/\s+/).filter(Boolean).length} parole`:'';
+}
+function insertTemplate(){
+  const type=document.getElementById('inject-type').value,name=document.getElementById('inject-filename').value||'nuovo_topic',desc=document.getElementById('inject-desc').value||'Descrizione breve';
+  document.getElementById('inject-content').value=`---\nname: ${name}\ndescription: "${desc}"\nmetadata:\n  type: ${type}\n---\n\n# Titolo\n\n## Sezione 1\n\nContenuto...\n\n## Sezione 2\n\n\`\`\`sql\nSELECT * FROM tabella;\n\`\`\`\n`;
+  updatePreview();
+}
+async function doInject(){
+  const filename=document.getElementById('inject-filename').value.trim();
+  const content=document.getElementById('inject-content').value;
+  if(!filename){toast('Inserisci il nome file','error');return;}
+  if(!content){toast('Contenuto vuoto','error');return;}
+  const btn=document.getElementById('btn-inject');
+  btn.disabled=true;btn.innerHTML='<span class="spinner"></span> Salvataggio…';
+  try{
+    const r=await api('/api/inject',{method:'POST',json:{filename,content,reindex:true}});
+    toast(`✅ ${r.filename} · ${r.chunks} chunk indicizzati`,'ok');
+    loadTopbarStats();state.graphLoaded=false;loadInjectDropdown();
+  }catch(e){toast('Errore: '+e.message,'error');}
+  finally{btn.disabled=false;btn.innerHTML='💾 Salva &amp; Reindex';}
+}
+
+// ═══════════════════════════════════════════════════════════
+// STATS VIEW
+// ═══════════════════════════════════════════════════════════
+async function loadStats(){
+  try{
+    const [stats,savings]=await Promise.all([api('/api/stats'),api('/api/savings')]);
+    renderMetrics(stats,savings);renderCharts(stats,savings);
+  }catch(e){document.getElementById('metrics-grid').innerHTML=`<div class="text-danger">${e.message}</div>`;}
+}
+function metricCard(val,label,sub='',subCls='info'){
+  return`<div class="metric-card"><div class="metric-val">${val}</div><div class="metric-label">${label}</div>${sub?`<div class="metric-sub ${subCls}">${sub}</div>`:''}</div>`;
+}
+function renderMetrics(stats,savings){
+  const grid=document.getElementById('metrics-grid');
+  if(savings.empty){
+    grid.innerHTML=metricCard(stats.total_files,'File indicizzati',`${stats.total_chunks.toLocaleString('it')} chunk`,'info')+metricCard(stats.searches.toLocaleString('it'),'Ricerche')+metricCard('—','Token risparmiati')+metricCard(stats.last_indexed,'Ultimo reindex');
+    return;
+  }
+  grid.innerHTML=metricCard(stats.total_files,'File KB',`${stats.total_chunks.toLocaleString('it')} chunk`,'info')+metricCard(savings.searches.toLocaleString('it'),'Ricerche',`avg ${savings.avg_chunks} chunk / ${savings.avg_files} file`,'info')+metricCard(savings.tok_saved.toLocaleString('it'),'Token risparmiati',`${savings.pct}% riduzione vs full-read`,'good')+metricCard(`${savings.pct}%`,'Efficienza RAG',`${savings.tok_ret.toLocaleString('it')} tok serviti`,'good');
+}
+function renderCharts(stats,savings){
+  Object.values(state.charts).forEach(c=>c.destroy());state.charts={};
+  const isDark=document.documentElement.dataset.theme==='dark';
+  const gridC=isDark?'#2d3446':'#e2e8f0';
+  const tickC=isDark?'#7d8ba1':'#64748b';
+  const top15=stats.files.slice(0,15);
+  const typeColor=isDark?{schema:'#60a5fa',reference:'#a78bfa',project:'#22d3ee',other:'#94a3b8'}:{schema:'#2563eb',reference:'#7c3aed',project:'#0891b2',other:'#64748b'};
+  state.charts.chunks=new Chart(document.getElementById('chart-chunks'),{
+    type:'bar',
+    data:{labels:top15.map(f=>f.name.replace('.md','')),datasets:[{data:top15.map(f=>f.chunks),backgroundColor:top15.map(f=>(typeColor[f.type]||typeColor.other)+'bb'),borderColor:top15.map(f=>typeColor[f.type]||typeColor.other),borderWidth:1}]},
+    options:{indexAxis:'y',plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>`${ctx.raw} chunk`}}},scales:{x:{ticks:{color:tickC,font:{size:10}},grid:{color:gridC}},y:{ticks:{color:tickC,font:{size:10,family:'monospace'}},grid:{display:false}}}},
+  });
+  if(!savings.empty&&savings.by_source?.length){
+    const src=savings.by_source;
+    const palette=isDark?['#60a5fa','#a78bfa','#22d3ee','#f59e0b','#ef4444']:['#2563eb','#7c3aed','#0891b2','#d97706','#dc2626'];
+    state.charts.source=new Chart(document.getElementById('chart-by-source'),{
+      type:'doughnut',
+      data:{labels:src.map(s=>s.source),datasets:[{data:src.map(s=>s.tok_saved),backgroundColor:palette,borderWidth:0}]},
+      options:{plugins:{legend:{position:'right',labels:{color:tickC,font:{size:11}}},tooltip:{callbacks:{label:ctx=>`${ctx.raw.toLocaleString('it')} tok saved`}}}},
+    });
+    document.getElementById('savings-tbody').innerHTML=src.map(s=>`<tr>
+      <td><span class="badge badge-blue">${s.source}</span></td>
+      <td>${s.count.toLocaleString('it')}</td>
+      <td class="mono">${s.tok_full.toLocaleString('it')}</td>
+      <td class="mono">${(s.tok_full-s.tok_saved).toLocaleString('it')}</td>
+      <td class="mono text-success">+${s.tok_saved.toLocaleString('it')}</td>
+      <td><span class="badge badge-ok">${s.pct}%</span></td>
+    </tr>`).join('');
+  }else{
+    document.getElementById('chart-by-source').parentElement.innerHTML='<div class="empty-state"><div class="empty-icon">🔍</div><div class="text-muted text-sm">Nessuna ricerca ancora</div></div>';
+  }
+}
+
+// ── Utils ──────────────────────────────────────────────────
+function escHtml(s){return(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function escAttr(s){return(s||'').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+
+// ═══════════════════════════════════════════════════════════
+// SNA VIEW
+// ═══════════════════════════════════════════════════════════
+async function loadSNA() {
+  const threshold = parseFloat(document.getElementById('sna-slider').value) / 100;
+  const btn = document.getElementById('btn-sna');
+  btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Calcolo…';
+  document.getElementById('sna-content').innerHTML = '<div class="loading-overlay"><div class="spinner"></div> Calcolo metriche SNA (può richiedere 5-15s)…</div>';
+  try {
+    const d = await api(`/api/graph-sna?threshold=${threshold}`);
+    renderSNA(d);
+  } catch(e) {
+    document.getElementById('sna-content').innerHTML = `<div class="text-danger text-sm" style="padding:20px">Errore: ${e.message}</div>`;
+  } finally {
+    btn.disabled = false; btn.innerHTML = '⚡ Calcola';
+  }
+}
+
+function renderSNA(d) {
+  const g = d.graph;
+  const metrics = [
+    { label: 'Nodi', val: g.nodes.toLocaleString('it'), sub: 'sezioni uniche' },
+    { label: 'Archi', val: g.edges.toLocaleString('it'), sub: 'seq + semantici' },
+    { label: 'Densità', val: (g.density * 100).toFixed(3) + '%', sub: 'archi / max possibili' },
+    { label: 'Grado medio', val: g.avg_degree.toFixed(2), sub: 'connessioni per nodo' },
+    { label: 'Componenti', val: g.components.toLocaleString('it'), sub: 'sottografi connessi' },
+  ];
+
+  const panels = [
+    {
+      key: 'top_degree', title: 'Degree Centrality', icon: '🔗',
+      color: '#2563eb',
+      desc: 'Quante connessioni dirette ha il chunk — hub di riferimento immediato',
+      fmt: v => v.toFixed(0),
+    },
+    {
+      key: 'top_pagerank', title: 'PageRank', icon: '⭐',
+      color: '#7c3aed',
+      desc: 'Importanza ricorsiva — chunk citati da chunk importanti',
+      fmt: v => (v * 1000).toFixed(3),
+    },
+    {
+      key: 'top_betweenness', title: 'Betweenness Centrality', icon: '🌉',
+      color: '#0891b2',
+      desc: 'Quante volte il chunk è "ponte" tra zone diverse della KB',
+      fmt: v => (v * 1000).toFixed(4),
+    },
+    {
+      key: 'top_clustering', title: 'Clustering Coefficient', icon: '🔺',
+      color: '#059669',
+      desc: 'Quanto sono interconnessi i vicini — chunk in cluster tematici densi',
+      fmt: v => v.toFixed(4),
+    },
+  ];
+
+  const maxScores = {};
+  panels.forEach(p => { maxScores[p.key] = Math.max(...d[p.key].map(r => r.score), 1e-9); });
+
+  document.getElementById('sna-content').innerHTML = `
+    <div class="sna-grid">
+      ${metrics.map(m => `
+        <div class="metric-card">
+          <div class="metric-val" style="font-size:22px">${m.val}</div>
+          <div class="metric-label">${m.label}</div>
+          <div class="text-sm text-muted mt-8">${m.sub}</div>
+        </div>`).join('')}
+    </div>
+    <div class="sna-tables">
+      ${panels.map(p => `
+        <div class="sna-table-card">
+          <div class="sna-table-header">
+            <span style="font-size:16px">${p.icon}</span>
+            <div>
+              <div class="sna-table-title">${p.title}</div>
+              <div class="sna-table-desc">${p.desc}</div>
+            </div>
+          </div>
+          ${d[p.key].map((r, i) => `
+            <div class="rank-row" onclick="goToChunkSNA('${r.id.replace(/'/g,"\\'")}')">
+              <span class="rank-num">${i + 1}</span>
+              <div style="flex:1;min-width:0">
+                <div class="rank-label">${escHtml(r.section.replace(/\s*\[\d+\]$/,'').trim())}</div>
+                <div class="rank-file">${escHtml(r.file)}</div>
+              </div>
+              <div style="width:70px">
+                <div class="rank-bar-wrap">
+                  <div class="rank-bar-fill" style="width:${(r.score/maxScores[p.key]*100).toFixed(1)}%;background:${p.color}"></div>
+                </div>
+                <div class="rank-score">${p.fmt(r.score)}</div>
+              </div>
+            </div>`).join('')}
+        </div>`).join('')}
+    </div>`;
+}
+
+async function goToChunkSNA(nodeId) {
+  const [file, section] = nodeId.split('|');
+  navigate('kb');
+  await new Promise(r => setTimeout(r, 60));
+  await openFile(file);
+  const rawSection = (section || '').replace(/\s*\[\d+\]$/, '').trim();
+  const headings = document.querySelectorAll('#kb-tab-md h2');
+  for (const h of headings) {
+    if (h.textContent.trim() === rawSection) {
+      h.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      h.classList.remove('section-flash'); void h.offsetWidth; h.classList.add('section-flash');
+      return;
+    }
+  }
+}
+
+// ── Init ───────────────────────────────────────────────────
+(async function init(){await loadTopbarStats();loadFiles();})();
+</script>
+</body>
+</html>
