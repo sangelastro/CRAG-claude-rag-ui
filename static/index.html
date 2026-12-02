@@ -111,6 +111,19 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
 /* ── Topbar ── */
 .tb-brand{font-size:16px;font-weight:900;color:var(--accent);letter-spacing:-.5px;margin-right:2px}
 .tb-sep{width:1px;height:24px;background:var(--border);margin:0 4px}
+#kb-switcher{font-size:11px;color:var(--muted);background:var(--surf2);border:1px solid var(--border);border-radius:6px;padding:3px 8px;cursor:pointer;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#kb-switcher:hover{border-color:var(--accent);color:var(--text)}
+#kb-switch-modal{position:fixed;inset:0;z-index:9990;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.45)}
+#kb-switch-modal.open{display:flex}
+.kb-modal-box{background:var(--bg2);border:1px solid var(--border2);border-radius:var(--r2);padding:20px;width:340px;box-shadow:var(--shadow2)}
+.kb-modal-box h3{font-size:13px;font-weight:700;margin-bottom:14px;color:var(--text)}
+.kb-item{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:var(--r1);cursor:pointer;border:1px solid transparent;margin-bottom:6px}
+.kb-item:hover{background:var(--surf2);border-color:var(--border)}
+.kb-item.active{border-color:var(--accent);background:rgba(37,99,235,.07)}
+.kb-item-name{font-size:13px;font-weight:600;color:var(--text);flex:1}
+.kb-item-meta{font-size:10.5px;color:var(--muted)}
+.kb-item-dot{width:8px;height:8px;border-radius:50%;background:var(--border);flex-shrink:0}
+.kb-item.active .kb-item-dot{background:var(--accent)}
 .tb-pill{display:flex;align-items:center;gap:4px;padding:3px 10px;background:var(--surf2);border:1px solid var(--border);border-radius:20px;font-size:12px}
 .tb-pill-val{font-weight:700;color:var(--text)}
 .tb-pill-label{color:var(--muted);font-size:11px}
@@ -284,31 +297,36 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
 .mono{font-family:var(--mono);font-size:12px}.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.w-full{width:100%}
 
 /* ── Shimmer globale ── */
+/* ── Matrix screensaver ── */
+#matrix-canvas{position:fixed;inset:0;z-index:99999;display:none;cursor:none;background:#000}
+#matrix-hint{position:fixed;bottom:28px;left:50%;transform:translateX(-50%);z-index:100000;color:rgba(56,232,92,.55);font-family:"MS Gothic","MS Mincho",monospace;font-size:12px;text-align:center;pointer-events:none;display:none;letter-spacing:.04em}
 #shimmer-global{position:fixed;inset:0;pointer-events:none;z-index:9998;overflow:hidden}
 #shimmer-global::before{
   content:'';position:absolute;top:0;left:0;
-  width:55%;height:100%;
+  width:60%;height:100%;
   background:linear-gradient(to right,
     transparent 0%,
-    rgba(255,255,255,0.04) 35%,
-    rgba(255,255,255,0.07) 50%,
-    rgba(255,255,255,0.04) 65%,
+    rgba(255,255,255,0.09) 30%,
+    rgba(255,255,255,0.20) 50%,
+    rgba(255,255,255,0.09) 70%,
     transparent 100%);
   transform:translateX(-160%) skewX(-18deg);
-  animation:shimmerGlobal 9s ease-in-out infinite;
+  animation:shimmerGlobal 3.5s linear infinite;
   will-change:transform;
 }
 [data-theme="dark"] #shimmer-global::before{
   background:linear-gradient(to right,
     transparent 0%,
-    rgba(255,255,255,0.015) 35%,
-    rgba(255,255,255,0.03) 50%,
-    rgba(255,255,255,0.015) 65%,
+    rgba(255,255,255,0.05) 30%,
+    rgba(255,255,255,0.13) 50%,
+    rgba(255,255,255,0.05) 70%,
     transparent 100%);
 }
 @keyframes shimmerGlobal{
-  0%  {transform:translateX(-160%) skewX(-18deg)}
-  100%{transform:translateX(290%) skewX(-18deg)}
+  0%    {transform:translateX(-160%) skewX(-18deg)}
+  86%   {transform:translateX(290%) skewX(-18deg)}
+  86.1% {transform:translateX(-160%) skewX(-18deg)}
+  100%  {transform:translateX(-160%) skewX(-18deg)}
 }
 
 /* ── SNA ── */
@@ -384,6 +402,7 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
   <!-- TOPBAR -->
   <header id="topbar">
     <span class="tb-brand">CRA<em style="font-style:italic;opacity:.7">i</em>G</span>
+    <button id="kb-switcher" onclick="openKbModal()" title="Cambia knowledge base">📂 —</button>
     <div class="tb-sep"></div>
     <div class="tb-pill"><span class="tb-pill-val" id="stat-files">—</span><span class="tb-pill-label">file</span></div>
     <div class="tb-pill"><span class="tb-pill-val" id="stat-chunks">—</span><span class="tb-pill-label">chunk</span></div>
@@ -583,7 +602,18 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
   </main>
 </div>
 </div><!-- /app -->
+<div id="kb-switch-modal" onclick="if(event.target===this)closeKbModal()">
+  <div class="kb-modal-box">
+    <h3>🗂 Seleziona Knowledge Base</h3>
+    <div id="kb-list"><div class="spinner"></div></div>
+    <div style="margin-top:12px;text-align:right">
+      <button class="btn btn-ghost btn-sm" onclick="closeKbModal()">Annulla</button>
+    </div>
+  </div>
+</div>
 <div id="shimmer-global" aria-hidden="true"></div>
+<canvas id="matrix-canvas" aria-hidden="true"></canvas>
+<div id="matrix-hint">any key · click to exit &nbsp;·&nbsp; <kbd style="font-family:inherit">c</kbd> charset</div>
 <div id="toasts"></div>
 <div id="graph-tooltip" class="graph-tooltip" style="position:fixed;z-index:9999"></div>
 
@@ -681,6 +711,12 @@ async function loadTopbarStats() {
     document.getElementById('stat-chunks').textContent  = s.total_chunks.toLocaleString('it');
     document.getElementById('stat-searches').textContent = s.searches.toLocaleString('it');
     document.getElementById('stat-last').textContent    = s.last_indexed;
+  } catch(e) {}
+  try {
+    const kbs = await api('/api/kbs');
+    const active = kbs.find(k => k.active);
+    const btn = document.getElementById('kb-switcher');
+    if (active) btn.textContent = `📂 ${active.name}`;
   } catch(e) {}
   try {
     state.files = await api('/api/files');
@@ -1404,7 +1440,7 @@ async function doSearch() {
         </div>
         <div class="result-content mono">${escHtml(r.content)}</div>
         <div class="result-bar"><div class="result-bar-fill" style="width:${Math.min(r.score*100,100).toFixed(1)}%"></div></div>
-        <div class="mt-8"><button class="btn btn-ghost btn-xs" onclick="navigate('kb');setTimeout(()=>openFile('${r.file}'),60)">📖 Apri file</button></div>
+        <div class="mt-8"><button class="btn btn-ghost btn-xs" data-file="${escHtml(r.file)}" data-section="${escHtml(r.section)}" onclick="goToSection({file:this.dataset.file,section:this.dataset.section})">📖 Vai alla sezione</button></div>
       </div>`).join('');
   } catch(e){res.innerHTML=`<div class="text-danger text-sm">Errore: ${e.message}</div>`;}
   finally{btn.disabled=false;btn.innerHTML='🔍 Cerca';}
@@ -1637,6 +1673,223 @@ async function goToChunkSNA(nodeId) {
 
 // ── Init ───────────────────────────────────────────────────
 (async function init(){await loadTopbarStats();loadFiles();})();
+
+// ── KB Switcher ────────────────────────────────────────────
+async function openKbModal() {
+  document.getElementById('kb-switch-modal').classList.add('open');
+  const list = document.getElementById('kb-list');
+  list.innerHTML = '<div class="spinner" style="margin:8px auto"></div>';
+  try {
+    const kbs = await api('/api/kbs');
+    list.innerHTML = kbs.length ? kbs.map(kb => `
+      <div class="kb-item${kb.active?' active':''}" data-path="${escHtml(kb.path)}" onclick="switchKb(this.dataset.path)">
+        <div class="kb-item-dot"></div>
+        <div style="flex:1;min-width:0">
+          <div class="kb-item-name">${escHtml(kb.name)}</div>
+          <div class="kb-item-meta">${kb.files} file · ${kb.chunks} chunk${kb.chunks===0?' · verrà indicizzata':''}</div>
+        </div>
+        ${kb.active?'<span style="font-size:10px;color:var(--accent);font-weight:600">attiva</span>':''}
+      </div>`).join('')
+    : '<div class="empty-state" style="padding:16px">Nessuna KB trovata in ~/.claude/</div>';
+  } catch(e) {
+    list.innerHTML = `<div class="text-danger text-sm">Errore: ${e.message}</div>`;
+  }
+}
+function closeKbModal() {
+  document.getElementById('kb-switch-modal').classList.remove('open');
+}
+async function switchKb(path) {
+  const btn = document.getElementById('kb-switcher');
+  btn.textContent = '📂 …';
+  closeKbModal();
+  try {
+    const r = await api('/api/switch-kb', {method:'POST', json:{path}});
+    btn.textContent = `📂 ${r.kb}`;
+    if (r.reindexed) showToast(`KB "${r.kb}" indicizzata`, 'success');
+    // Reload everything
+    state.graphLoaded = false; state.graphSvg = null; state.graphG = null;
+    state.graph3d = null; state.snaData = null; state.clusterData = null;
+    await loadTopbarStats();
+    loadFiles();
+    if (state.currentView === 'graph') { loadGraph(); }
+  } catch(e) {
+    showToast('Errore switch KB: ' + e.message, 'error');
+    btn.textContent = '📂 !';
+  }
+}
+function showToast(msg, type='info') {
+  let t = document.getElementById('craig-toast');
+  if (!t) {
+    t = document.createElement('div');
+    t.id = 'craig-toast';
+    t.style.cssText = 'position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:99998;padding:8px 18px;border-radius:8px;font-size:13px;font-weight:500;box-shadow:0 4px 16px rgba(0,0,0,.25);transition:opacity .3s;pointer-events:none';
+    document.body.appendChild(t);
+  }
+  t.textContent = msg;
+  t.style.background = type === 'success' ? '#16a34a' : type === 'error' ? '#dc2626' : '#2563eb';
+  t.style.color = '#fff';
+  t.style.opacity = '1';
+  clearTimeout(t._hide);
+  t._hide = setTimeout(() => { t.style.opacity = '0'; }, 3000);
+}
+
+// ── Matrix screensaver ─────────────────────────────────────
+// Ported from aovestdipaperino/plank (MIT © 2026 Enzo Lombardi)
+// https://github.com/aovestdipaperino/plank
+(function(){
+  const KATAKANA=['ｱ','ｲ','ｳ','ｴ','ｵ','ｶ','ｷ','ｸ','ｹ','ｺ','ｻ','ｼ','ｽ','ｾ','ｿ','ﾀ','ﾁ','ﾂ','ﾃ','ﾄ','ﾅ','ﾆ','ﾇ','ﾈ','ﾉ','ﾊ','ﾋ','ﾌ','ﾍ','ﾎ','ﾏ','ﾐ','ﾑ','ﾒ','ﾓ','ﾔ','ﾕ','ﾖ','ﾗ','ﾘ','ﾙ','ﾚ','ﾛ','ﾜ','ﾝ','ｦ','ｯ','ｰ','0','1','2','3','4','5','6','7','8','9',':','=','*','+'];
+  const BINARY=['0','1'];
+  const CODE=['{','}','[',']','(',')','<','>','/','\\','|',';',':','=','+','-','*','&','^','%','$','#','@','!','?','~','_','.','0','1','2','3','4','5','6','7','8','9','A','C','E','F','H','K','L','N','R','T','X','Z'];
+  const CHARSETS=[KATAKANA,BINARY,CODE];
+
+  // Constants faithful to plank/src/arcade/matrix.rs
+  const RING=61, TAIL_CURVE=1.7, CHURN_PER_SEC=0.5, MIN_VISIBLE=18;
+  const SPEED_MIN=0.14,SPEED_MAX=0.62,LEN_MIN=0.35,LEN_MAX=1.0;
+  const GAIN_MIN=0.35,GAIN_MAX=0.8,HERO_CHANCE=0.18,GAP_MIN=0.02,GAP_MAX=0.9;
+  const HEAD=[208,255,216], BODY=[56,232,92], TAIL=[0,40,18];
+
+  function lerp(a,b,t){return a+(b-a)*t}
+  function lerpRgb(a,b,t){return[lerp(a[0],b[0],t),lerp(a[1],b[1],t),lerp(a[2],b[2],t)]}
+  function rng(lo,hi){return lerp(lo,hi,Math.random())}
+
+  class Column{
+    constructor(){
+      this.cells=Array.from({length:RING},()=>Math.floor(Math.random()*256));
+      this.deal();
+      this.head=rng(-GAP_MAX,1.0);
+    }
+    deal(){
+      this.speed=rng(SPEED_MIN,SPEED_MAX);
+      this.len  =rng(LEN_MIN,LEN_MAX);
+      this.gain =Math.random()<HERO_CHANCE?1.0:rng(GAIN_MIN,GAIN_MAX);
+      this.head =-rng(GAP_MIN,GAP_MAX);
+    }
+  }
+
+  class MatrixRain{
+    constructor(canvas){
+      this.canvas=canvas;
+      this.ctx=canvas.getContext('2d');
+      this.cols=[];
+      this.csIdx=0;
+      this.churn=0;
+      this.lastTs=null;
+      this.raf=null;
+      this.resize();
+    }
+    get charset(){return CHARSETS[this.csIdx]}
+    cycleCharset(){this.csIdx=(this.csIdx+1)%CHARSETS.length}
+    resize(){
+      this.canvas.width=window.innerWidth;
+      this.canvas.height=window.innerHeight;
+      this.cw=14; this.ch=18;
+      this.nCols=Math.ceil(this.canvas.width/this.cw);
+      this.nRows=Math.ceil(this.canvas.height/this.ch);
+      while(this.cols.length<this.nCols)this.cols.push(new Column());
+      this.cols.length=this.nCols;
+      this.ctx.font=`${this.ch-1}px "MS Gothic","MS Mincho",monospace`;
+      this.ctx.textAlign='center';
+    }
+    step(dt){
+      const travel=dt/1000;
+      for(const col of this.cols){
+        col.head+=col.speed*travel;
+        if(col.head-col.len>1.0)col.deal();
+      }
+      this.churn+=CHURN_PER_SEC*this.nCols*RING*travel;
+      const owed=Math.floor(this.churn);
+      this.churn-=owed;
+      for(let i=0;i<owed;i++){
+        const c=Math.floor(Math.random()*this.nCols);
+        const s=Math.floor(Math.random()*RING);
+        this.cols[c].cells[s]=Math.floor(Math.random()*256);
+      }
+    }
+    draw(){
+      const ctx=this.ctx,W=this.canvas.width,H=this.canvas.height;
+      ctx.fillStyle='rgba(0,0,0,0.28)';
+      ctx.fillRect(0,0,W,H);
+      const set=this.charset,nRows=this.nRows;
+      for(let x=0;x<this.cols.length;x++){
+        const col=this.cols[x];
+        const head=col.head*nRows;
+        if(head<0)continue;
+        const headRow=Math.floor(head);
+        const steps=Math.max(1,Math.min(Math.floor(col.len*nRows),nRows));
+        for(let k=0;k<=steps;k++){
+          const row=headRow-k;
+          if(row<0)break;
+          if(row>=nRows)continue;
+          const glow=Math.pow(1.0-k/steps,TAIL_CURVE);
+          const lit=k===0?HEAD:lerpRgb(TAIL,BODY,glow);
+          const r=Math.round(lerp(0,lit[0],col.gain));
+          const g=Math.round(lerp(0,lit[1],col.gain));
+          const b=Math.round(lerp(0,lit[2],col.gain));
+          if(g<MIN_VISIBLE)continue;
+          ctx.fillStyle=`rgb(${r},${g},${b})`;
+          const slot=row%RING;
+          ctx.fillText(set[col.cells[slot]%set.length],x*this.cw+this.cw/2,row*this.ch+this.ch-1);
+        }
+      }
+    }
+    frame(ts){
+      if(this.lastTs===null)this.lastTs=ts;
+      const dt=Math.min(ts-this.lastTs,80);
+      this.lastTs=ts;
+      this.step(dt);
+      this.draw();
+      this.raf=requestAnimationFrame(t=>this.frame(t));
+    }
+    start(){
+      const ctx=this.ctx;
+      ctx.fillStyle='#000';
+      ctx.fillRect(0,0,this.canvas.width,this.canvas.height);
+      this.lastTs=null;
+      this.raf=requestAnimationFrame(t=>this.frame(t));
+    }
+    stop(){if(this.raf){cancelAnimationFrame(this.raf);this.raf=null;}}
+  }
+
+  let _rain=null, _idleTimer=null;
+  const IDLE_MS=60000;
+  const canvas=document.getElementById('matrix-canvas');
+  const hint=document.getElementById('matrix-hint');
+
+  function showScreensaver(){
+    canvas.style.display='block';
+    hint.style.display='block';
+    if(!_rain){_rain=new MatrixRain(canvas);}
+    else{_rain.resize();}
+    _rain.start();
+  }
+  function hideScreensaver(){
+    if(!_rain)return;
+    canvas.style.display='none';
+    hint.style.display='none';
+    _rain.stop();
+    _rain=null;
+    arm();
+  }
+  function arm(){
+    clearTimeout(_idleTimer);
+    _idleTimer=setTimeout(showScreensaver,IDLE_MS);
+  }
+  function onActivity(){
+    if(_rain){hideScreensaver();return;}
+    arm();
+  }
+  ['mousemove','mousedown','keydown','scroll','touchstart'].forEach(ev=>
+    document.addEventListener(ev,onActivity,{passive:true})
+  );
+  canvas.addEventListener('click',hideScreensaver);
+  document.addEventListener('keydown',e=>{
+    if(!_rain)return;
+    if(e.key==='c'||e.key==='C'){_rain.cycleCharset();}
+    else{hideScreensaver();}
+  });
+  window.addEventListener('resize',()=>{if(_rain)_rain.resize();});
+  arm();
+})();
 </script>
 </body>
 </html>

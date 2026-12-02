@@ -24,6 +24,37 @@ DB_PATH = Path(os.environ.get("CRAIG_DB_PATH", os.environ.get("CRAG_DB_PATH", st
 RAG_DIR = DB_PATH.parent
 STATIC  = Path(__file__).parent / "static"
 
+def _set_kb(new_dir: Path):
+    """Switch active KB at runtime."""
+    global KB_DIR, DB_PATH, RAG_DIR, _emb_matrix, _emb_meta, _id_to_idx
+    KB_DIR  = new_dir
+    DB_PATH = new_dir / "rag" / "kb.db"
+    RAG_DIR = DB_PATH.parent
+    RAG_DIR.mkdir(parents=True, exist_ok=True)
+    _emb_matrix = None; _emb_meta = None; _id_to_idx = None
+
+def _discover_kbs() -> list[dict]:
+    """Scan ~/.claude for directories containing .md files."""
+    claude_root = Path.home() / ".claude"
+    kbs = []
+    for d in sorted(claude_root.iterdir()):
+        if not d.is_dir(): continue
+        mds = [p for p in d.glob("*.md") if p.name != "MEMORY.md"]
+        if not mds: continue
+        db = d / "rag" / "kb.db"
+        chunks = 0
+        if db.exists():
+            try:
+                import sqlite3 as _sq
+                c = _sq.connect(str(db))
+                chunks = c.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
+                c.close()
+            except Exception:
+                pass
+        kbs.append({"name": d.name, "path": str(d), "files": len(mds), "chunks": chunks,
+                    "active": str(d) == str(KB_DIR)})
+    return kbs
+
 CHUNK_MAX_CHARS = 400
 CHUNK_OVERLAP   = 80
 
@@ -32,19 +63,72 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], all
 app.mount("/static", StaticFiles(directory=str(STATIC)), name="static")
 
 # ── Lazy model ─────────────────────────────────────────────────────────────────
-_model = None
+_models: dict = {}
 _emb_matrix: Optional[np.ndarray] = None
 _emb_meta: Optional[list] = None
 _id_to_idx: Optional[dict] = None
 
-def get_model():
-    global _model
-    if _model is None:
+class _MiniLMEmbedder:
+    def __init__(self):
         os.environ.setdefault("OMP_NUM_THREADS", "2")
         os.environ.setdefault("ORT_NUM_INTRA_OP_THREADS", "2")
         from fastembed import TextEmbedding
-        _model = TextEmbedding(model_name="sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2")
-    return _model
+        self.model = TextEmbedding(model_name="sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2")
+
+    def embed_documents(self, texts):
+        return np.array(list(self.model.embed(texts)), dtype=np.float32)
+
+    def embed_query(self, query):
+        return self.embed_documents([query])[0]
+
+
+class _GemmaEmbedder:
+    """Stesso embedder di claude-rag (KB_EMBED_MODEL=embeddinggemma-2): solo testo, fp32 su CPU, prefissi del modello.
+    Richiede transformers>=5.18 e sentence-transformers>=6.1 (vedi requirements-gemma.txt di claude-rag)."""
+
+    def __init__(self, model_id):
+        import gc
+        import torch
+        from sentence_transformers import SentenceTransformer
+        torch.set_num_threads(int(os.environ.get("KB_EMBED_THREADS", "4")))
+        dim = int(model_id.split(":")[1]) if ":" in model_id else 768
+        self.model = SentenceTransformer("google/embeddinggemma-2", device="cpu",
+                                         truncate_dim=None if dim == 768 else dim,
+                                         model_kwargs={"dtype": torch.float32})
+        inner = self.model[0].model
+        for tower in ("vision_tower", "audio_tower", "embed_vision", "embed_audio"):
+            if hasattr(inner, tower):
+                setattr(inner, tower, None)
+        gc.collect()
+
+    def embed_documents(self, texts):
+        docs = []
+        for t in texts:
+            header, _, body = t.partition("\n\n")
+            docs.append(f"title: {header.strip() or 'none'} | text: {body.strip() or header.strip()}")
+        return self.model.encode(docs, batch_size=16, normalize_embeddings=True).astype(np.float32)
+
+    def embed_query(self, query):
+        return self.model.encode([query], prompt_name="SearchQuery", normalize_embeddings=True)[0].astype(np.float32)
+
+
+def _db_embed_model() -> str:
+    """Il modello che ha prodotto i vettori del db attivo (tabella kb_meta di claude-rag >= 1.4.0)."""
+    try:
+        c = sqlite3.connect(str(DB_PATH))
+        row = c.execute("SELECT value FROM kb_meta WHERE key = 'embed_model'").fetchone()
+        c.close()
+        return row[0] if row else "minilm"
+    except Exception:
+        return "minilm"
+
+
+def get_model():
+    model_id = _db_embed_model()
+    if model_id not in _models:
+        _models[model_id] = (_GemmaEmbedder(model_id) if model_id.startswith("embeddinggemma-2")
+                             else _MiniLMEmbedder())
+    return _models[model_id]
 
 def load_emb_cache():
     global _emb_matrix, _emb_meta, _id_to_idx
@@ -52,7 +136,7 @@ def load_emb_cache():
     rows = conn.execute("SELECT id, file, section, content, embedding FROM chunks").fetchall()
     conn.close()
     if not rows:
-        _emb_matrix = np.zeros((0, 384), dtype=np.float32)
+        _emb_matrix = np.zeros((0, 0), dtype=np.float32)
         _emb_meta = []; _id_to_idx = {}
         return
     _emb_meta = [{"id": r[0], "file": r[1], "section": r[2], "content": r[3]} for r in rows]
@@ -168,7 +252,7 @@ def index_file(conn: sqlite3.Connection, path: Path) -> int:
     if not chunks:
         return 0
     texts = [c["content"] for c in chunks]
-    embeddings = np.array(list(model.embed(texts)))
+    embeddings = model.embed_documents(texts)
     conn.execute("DELETE FROM chunks WHERE file = ?", (path.name,))
     conn.executemany(
         "INSERT INTO chunks (file, section, content, embedding, mtime) VALUES (?,?,?,?,?)",
@@ -395,7 +479,7 @@ def api_search(req: SearchRequest):
     if _emb_matrix is None or _emb_matrix.shape[0] == 0:
         return []
     model = get_model()
-    q_emb  = np.array(list(model.embed([req.query])))[0].astype(np.float32)
+    q_emb  = model.embed_query(req.query)
     norms  = np.linalg.norm(_emb_matrix, axis=1)
     q_norm = float(np.linalg.norm(q_emb))
     cosine = (_emb_matrix @ q_emb) / (norms * q_norm + 1e-9)
@@ -806,6 +890,43 @@ def api_graph_clusters(threshold: float = 0.70, top_per_node: int = 3):
         "stats":         stats,
         "n_clusters":    len(clusters),
     }
+
+@app.get("/api/kbs")
+def api_kbs():
+    return _discover_kbs()
+
+class SwitchKbRequest(BaseModel):
+    path: str
+
+@app.post("/api/switch-kb")
+def api_switch_kb(req: SwitchKbRequest):
+    global _emb_matrix, _emb_meta, _id_to_idx
+    new_dir = Path(req.path).expanduser().resolve()
+    if not new_dir.is_dir():
+        raise HTTPException(400, f"Directory non trovata: {new_dir}")
+    _set_kb(new_dir)
+    # Ensure tables and FTS exist, auto-reindex if DB is empty
+    conn = get_db()
+    ensure_tables(conn)
+    chunks   = conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
+    fts_rows = conn.execute("SELECT COUNT(*) FROM chunks_fts").fetchone()[0]
+    conn.close()
+    reindexed = False
+    if chunks == 0:
+        md_files = list_md_files()
+        if md_files:
+            get_model()
+            conn = get_db()
+            for p in md_files:
+                index_file(conn, p)
+            rebuild_fts(conn)
+            conn.close()
+            reindexed = True
+    elif fts_rows == 0:
+        conn = get_db()
+        rebuild_fts(conn)
+        conn.close()
+    return {"ok": True, "kb": new_dir.name, "path": str(new_dir), "reindexed": reindexed}
 
 if __name__ == "__main__":
     print("CRAiG — avvio su http://127.0.0.1:7272")
