@@ -62,6 +62,12 @@ app = FastAPI(title="CRAiG", version="1.0.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 app.mount("/static", StaticFiles(directory=str(STATIC)), name="static")
 
+# ── Claude Code sessions (chat) + team-bus notifications ──────────────────────
+import sessions_chat  # noqa: E402
+import teambus  # noqa: E402
+app.include_router(sessions_chat.router)
+app.include_router(teambus.router)
+
 # ── Lazy model ─────────────────────────────────────────────────────────────────
 _models: dict = {}
 _emb_matrix: Optional[np.ndarray] = None
@@ -283,6 +289,12 @@ async def on_startup():
     if count == 0:
         rebuild_fts(conn)
     conn.close()
+    teambus.teambus.start()
+
+@app.on_event("shutdown")
+async def on_shutdown():
+    teambus.teambus.stop()
+    sessions_chat.shutdown()
 
 @app.get("/")
 def root():

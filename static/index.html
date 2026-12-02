@@ -8,6 +8,8 @@
 <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
 <script src="https://unpkg.com/3d-force-graph@1/dist/3d-force-graph.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
+<link rel="stylesheet" href="/static/sessions.css">
 <style>
 /* ── Tokens ── */
 :root {
@@ -381,6 +383,8 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
     </div>
   </div>
   <div class="sb-nav">
+    <div class="nav-section-label">Claude Code</div>
+    <div class="nav-item" data-view="sessions" title="Sessioni Claude"><span class="nav-icon">💬</span><span class="nav-label"> Sessioni Claude</span></div>
     <div class="nav-section-label">Knowledge</div>
     <div class="nav-item active" data-view="kb" title="Base di Conoscenza"><span class="nav-icon">📚</span><span class="nav-label"> Base di Conoscenza</span></div>
     <div class="nav-item" data-view="graph" title="Grafo KB"><span class="nav-icon">🕸️</span><span class="nav-label"> Grafo KB</span></div>
@@ -412,10 +416,55 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
     <div id="stale-badge" onclick="syncStale()">⚠ <span id="stale-count">0</span> stale</div>
     <button class="btn btn-ghost btn-sm" onclick="syncStale()">🔄 Sync</button>
     <button class="btn btn-primary btn-sm" id="btn-reindex" onclick="fullReindex()">⚡ Reindex</button>
+    <button class="btn btn-icon btn-sm" id="tb-bell" title="team-bus" style="display:none">🔔<span class="bell-badge" id="tb-bell-badge">0</span><span class="bell-dot" id="tb-bell-dot"></span></button>
     <button class="btn btn-icon btn-sm" onclick="toggleTheme()" title="Tema" id="btn-theme">🌙</button>
   </header>
 
   <main id="main">
+
+    <!-- ══ SESSIONS ══ -->
+    <div class="view" id="view-sessions">
+      <div id="ses-left">
+        <div class="ses-toolbar">
+          <div class="ses-toolbar-row">
+            <input class="inp" id="ses-q" placeholder="🔎 Cerca nelle sessioni (parole chiave)…" autocomplete="off">
+            <button class="btn btn-icon btn-sm" id="ses-refresh" title="Ricarica elenco">🔄</button>
+            <button class="btn btn-primary btn-sm" id="ses-new" title="Nuova sessione">＋</button>
+          </div>
+          <div class="ses-opts">
+            <label><input type="checkbox" id="ses-all"> anche risposte di Claude</label>
+            <span class="spacer"></span>
+            <select id="ses-sort"><option value="">ordine automatico</option><option value="score">pertinenza</option><option value="date">data</option><option value="name">nome</option></select>
+          </div>
+        </div>
+        <div id="ses-live-wrap" style="display:none">
+          <div class="ses-section-label">● Aperte <span class="count" id="ses-live-count">0</span></div>
+          <div id="ses-live"></div>
+        </div>
+        <div class="ses-section-label">Sessioni <span class="count" id="ses-count"></span></div>
+        <div id="ses-list"></div>
+      </div>
+      <div id="ses-right">
+        <div id="chat-placeholder"><div class="big">💬</div><div><b>Sessioni di Claude Code</b></div>
+          <div style="max-width:420px;font-size:12.5px;line-height:1.6">Cerca per parole chiave o scorri l’elenco, apri una sessione per rileggerla e premi <b>Riprendi</b> per continuare a lavorarci da qui, come nel terminale. <b>＋</b> avvia una sessione nuova in una cartella.</div></div>
+        <div id="chat-header" style="display:none">
+          <div class="ch-info"><div class="ch-title" id="ch-title"></div><div class="ch-sub" id="ch-sub"></div></div>
+          <div id="ch-live-ctrls" style="display:none;align-items:center;gap:8px">
+            <span class="ch-state" id="ch-state"></span>
+            <select id="ch-mode" title="Modalità permessi"></select>
+            <button class="btn btn-danger btn-sm" id="ch-stop" style="display:none" title="Interrompi (Esc)">⏹ Stop</button>
+            <button class="btn btn-ghost btn-sm" id="ch-close" title="Chiudi la sessione live (resta nello storico)">✕ Chiudi</button>
+          </div>
+        </div>
+        <div id="chat-msgs" style="display:none"><div class="chat-col" id="chat-col"></div></div>
+        <div id="chat-composer" style="display:none">
+          <div class="chat-col">
+            <textarea id="chat-input" rows="1" placeholder="Scrivi a Claude…  (Invio = invia · Maiusc+Invio = a capo · Esc = interrompi)"></textarea>
+            <button class="btn btn-primary" id="chat-send" style="height:44px">Invia ➤</button>
+          </div>
+        </div>
+      </div>
+    </div>
 
     <!-- ══ KB ══ -->
     <div class="view active" id="view-kb">
@@ -1891,5 +1940,28 @@ function showToast(msg, type='info') {
   arm();
 })();
 </script>
+<!-- team-bus panel -->
+<div id="tb-panel">
+  <div class="tbp-head"><span class="t">🔔 team-bus</span>
+    <button class="btn btn-icon btn-xs" id="tbp-sound" title="Suono per i messaggi diretti">🔔</button>
+    <button class="btn btn-ghost btn-xs" id="tbp-who-btn">👥 Colleghi</button></div>
+  <div class="tbp-status"><span class="txt" id="tbp-status-txt"></span><button class="btn btn-primary btn-xs" id="tbp-relisten" style="display:none">Riprendi ascolto qui</button></div>
+  <div class="tbp-who" id="tbp-who"></div>
+  <div class="tbp-list" id="tbp-list"></div>
+  <div class="tbp-compose">
+    <div class="row"><input class="inp" id="tbp-to" placeholder="a (username)" style="width:130px;flex:none"><input class="inp" id="tbp-msg" placeholder="Messaggio a un collega…"></div>
+    <div class="row" style="justify-content:flex-end"><button class="btn btn-primary btn-xs" id="tbp-send">Invia</button></div>
+  </div>
+</div>
+<!-- new session modal -->
+<div id="ses-new-modal"><div class="box">
+  <h3>＋ Nuova sessione di Claude Code</h3>
+  <label for="ses-new-cwd">Cartella di lavoro</label>
+  <input class="inp" id="ses-new-cwd" placeholder="percorso della cartella del progetto">
+  <label for="ses-new-mode">Modalità permessi</label>
+  <select class="select" id="ses-new-mode"></select>
+  <div class="perm-actions" style="justify-content:flex-end"><button class="btn btn-ghost btn-sm" id="ses-new-cancel">Annulla</button><button class="btn btn-primary btn-sm" id="ses-new-go">Avvia</button></div>
+</div></div>
+<script src="/static/sessions.js"></script>
 </body>
 </html>

@@ -15,6 +15,8 @@ A professional web UI for browsing, querying and analysing a **Claude Code knowl
 | ✏️ Inject Knowledge | Write or edit Markdown files with live preview + automatic reindex |
 | 📊 Token & Savings | RAG efficiency metrics — tokens served vs full-file reads |
 | 🔬 Network Analysis | Social Network Analysis on the KB graph: Degree, PageRank, Betweenness, Clustering — all nodes coloured in the graph |
+| 💬 Claude Sessions | Search your Claude Code sessions by keyword (BM25 via [claude-search](https://github.com/sangelastro/claude-search)) or list them by date/name, read any conversation, then **resume it and keep working from the browser**: streaming replies, collapsible tool calls, permission prompts as Allow / Always allow / Deny buttons, AskUserQuestion and plan approval, interrupt, permission mode switch, several live sessions at once. |
+| 🔔 team-bus | Optional: if the `team-bus` Claude Code plugin is installed, CRAiG becomes your listening station — bell with unread badge, desktop notification, soft chime for direct messages, reply and message colleagues from the panel. |
 
 **UI features**: collapsible sidebar, light/dark theme, shimmer effect, semantic edge slider (0.50–0.95), SNA node colouring.
 
@@ -70,6 +72,32 @@ On Windows:
 ```bat
 run.bat
 ```
+
+## Claude Code sessions in the browser
+
+The **💬 Sessioni Claude** view replaces the terminal workflow `claude-search <keywords>` / `claude-search --list` → `claude --resume`:
+
+1. type keywords (tick *anche risposte di Claude* to also search Claude's replies and tool inputs) or leave the box empty to list everything;
+2. click a session to read it;
+3. press **▶ Riprendi questa sessione** to continue it live, or **＋** to start a new one in a folder.
+
+Live sessions run the Claude Code CLI through the [Claude Agent SDK](https://pypi.org/project/claude-agent-sdk/) with `resume=<session id>` and your user/project/local settings, so the same session file, CLAUDE.md, plugins, hooks, MCP servers and permission rules apply as in the terminal. Anything that would prompt in the terminal is shown as a card to approve or deny. Sessions keep running when you switch view or reload the page; the sidebar shows which ones are working or waiting for you, and you get a desktop notification when one needs approval or finishes while the tab is in the background.
+
+Not available in the browser: the interactive TUI-only commands (pickers such as `/config` or `/model`); use the permission-mode selector in the chat header instead.
+
+Requirements: `pip install -r requirements.txt` (adds `claude-search`, `claude-agent-sdk`, `uvicorn[standard]` for WebSockets) and the `claude` CLI on `PATH` (or `CRAIG_CLAUDE_CLI=/path/to/claude`).
+
+**Security**: these endpoints drive a coding agent on your machine. The server binds to `127.0.0.1`, and the sessions, chat and team-bus APIs reject any request whose `Host` or `Origin` is not loopback (WebSockets included), which blocks cross-site and DNS-rebinding access. Model output is sanitised with DOMPurify before rendering. Do not expose the port on a network.
+
+## team-bus notifications (optional)
+
+If the `team-bus` plugin is installed in Claude Code, CRAiG starts the plugin's own monitor in a dedicated folder and asks it to listen, exactly like `/team-bus:listen` in a terminal. Broker address and identity stay in the plugin and in `~/.team-bus`; CRAiG only reads the monitor's output and talks to it over its local pipe. There is one listener per user: starting CRAiG moves listening here, running `/team-bus:listen` elsewhere moves it back (the panel then offers *Riprendi ascolto qui*).
+
+| Variable | Default | |
+|---|---|---|
+| `CRAIG_TEAMBUS` | `auto` | `off` disables it (use it for a second CRAiG instance) |
+| `CRAIG_TEAMBUS_PLUGIN` | found in `~/.claude/plugins/installed_plugins.json` | plugin folder |
+| `CRAIG_TEAMBUS_DIR` | `~/.craig/team-bus-listener` | folder the listener runs in |
 
 ## KB file naming conventions
 
