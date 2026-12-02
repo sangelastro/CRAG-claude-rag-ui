@@ -5,3 +5,8 @@ numpy>=1.24.0
 # Sessions & chat (optional): browse/search Claude Code sessions and work in them from the browser
 claude-search @ git+https://github.com/sangelastro/claude-search.git
 claude-agent-sdk>=0.2.0
+# Shared sessions (terminal <-> browser): pseudo-terminal + headless screen
+pywinpty>=2.0; sys_platform == "win32"
+ptyprocess>=0.7; sys_platform != "win32"
+pyte>=0.8
+websockets>=12

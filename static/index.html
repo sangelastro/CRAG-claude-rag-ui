@@ -10,6 +10,9 @@
 <script src="https://unpkg.com/3d-force-graph@1/dist/3d-force-graph.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
 <link rel="stylesheet" href="/static/sessions.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css">
+<script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.min.js"></script>
 <style>
 /* ── Tokens ── */
 :root {
@@ -456,7 +459,11 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
             <button class="btn btn-ghost btn-sm" id="ch-close" title="Chiudi la sessione live (resta nello storico)">✕ Chiudi</button>
           </div>
         </div>
+        <div id="sh-tabs" style="display:none"><button class="sh-tab active" data-tab="chat">💬 Chat</button><button class="sh-tab" data-tab="term">⌨ Terminale</button>
+          <span class="spacer"></span><span class="sh-hint" id="sh-hint"></span></div>
         <div id="chat-msgs" style="display:none"><div class="chat-col" id="chat-col"></div></div>
+        <div id="sh-term" style="display:none"></div>
+        <div id="sh-prompt" style="display:none"></div>
         <div id="chat-composer" style="display:none">
           <div class="chat-col">
             <textarea id="chat-input" rows="1" placeholder="Scrivi a Claude…  (Invio = invia · Maiusc+Invio = a capo · Esc = interrompi)"></textarea>
@@ -1958,10 +1965,14 @@ function showToast(msg, type='info') {
   <h3>＋ Nuova sessione di Claude Code</h3>
   <label for="ses-new-cwd">Cartella di lavoro</label>
   <input class="inp" id="ses-new-cwd" placeholder="percorso della cartella del progetto">
+  <label for="ses-new-name">Nome (facoltativo)</label>
+  <input class="inp" id="ses-new-name" placeholder="es. refactoring report">
   <label for="ses-new-mode">Modalità permessi</label>
   <select class="select" id="ses-new-mode"></select>
+  <label style="display:flex;gap:6px;align-items:center;font-weight:500"><input type="checkbox" id="ses-new-sdk"> chat semplice (solo browser, non condivisa con il terminale)</label>
   <div class="perm-actions" style="justify-content:flex-end"><button class="btn btn-ghost btn-sm" id="ses-new-cancel">Annulla</button><button class="btn btn-primary btn-sm" id="ses-new-go">Avvia</button></div>
 </div></div>
 <script src="/static/sessions.js"></script>
+<script src="/static/shared.js"></script>
 </body>
 </html>

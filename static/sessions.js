@@ -74,6 +74,7 @@ function renderList() {
       <div class="ses-item-top">
         ${live ? `<span class="ses-dot ${dotClass(live)}" title="aperta"></span>` : ''}
         <span class="ses-item-name ${r.name ? '' : 'unnamed'}">${esc(r.name || r.first_msg || r.id)}</span>
+        ${(window.CRAIGShared && CRAIGShared.rowBadge(r)) || ''}
         ${r.score != null ? `<span class="ses-score">${r.score}%</span>` : ''}
       </div>
       ${r.name && r.first_msg ? `<div class="ses-item-first">${esc(r.first_msg)}</div>` : ''}
@@ -81,6 +82,7 @@ function renderList() {
     </div>`;
   }).join('');
   el.querySelectorAll('.ses-item').forEach(it => it.addEventListener('click', () => {
+    if (window.CRAIGShared && CRAIGShared.onRowClick(it.dataset.id)) return;
     const live = liveBySid(it.dataset.id);
     if (live) openLive(live.key); else openTranscript(it.dataset.id);
   }));
@@ -91,9 +93,10 @@ function liveBySid(sid) { return Object.values(S.chats).find(c => c.session_id =
 
 function renderLive() {
   const list = Object.values(S.chats).filter(c => c.state !== 'closed').sort((a, b) => b.opened_at - a.opened_at);
-  $('ses-live-count').textContent = list.length;
-  $('ses-live-wrap').style.display = list.length ? '' : 'none';
-  $('ses-live').innerHTML = list.map(c => {
+  const sharedHtml = window.CRAIGShared ? CRAIGShared.liveItems() : {html: '', count: 0};
+  $('ses-live-count').textContent = list.length + sharedHtml.count;
+  $('ses-live-wrap').style.display = (list.length + sharedHtml.count) ? '' : 'none';
+  $('ses-live').innerHTML = sharedHtml.html + list.map(c => {
     const row = S.rows.find(r => r.id === c.session_id);
     const name = (row && (row.name || row.first_msg)) || c.title || (c.session_id ? c.session_id.slice(0, 8) : 'Nuova sessione');
     const active = S.sel && S.sel.type === 'live' && S.sel.key === c.key;
@@ -104,12 +107,14 @@ function renderLive() {
       <div class="ses-item-meta"><span class="cwd" title="${esc(c.cwd)}">&lrm;${esc(c.cwd)}&lrm;</span></div>
     </div>`;
   }).join('');
-  $('ses-live').querySelectorAll('.ses-item').forEach(it => it.addEventListener('click', () => openLive(it.dataset.key)));
+  $('ses-live').querySelectorAll('.ses-item[data-key]').forEach(it => it.addEventListener('click', () => openLive(it.dataset.key)));
+  if (window.CRAIGShared) CRAIGShared.bindLive($('ses-live'));
   updateNavBadge();
 }
 
 function updateNavBadge() {
-  const pending = Object.values(S.chats).reduce((n, c) => n + (c.state !== 'closed' ? (c.pending || 0) : 0), 0);
+  const pending = Object.values(S.chats).reduce((n, c) => n + (c.state !== 'closed' ? (c.pending || 0) : 0), 0)
+                + (window.CRAIGShared ? CRAIGShared.waitingCount() : 0);
   const nav = document.querySelector('[data-view="sessions"] .nav-icon');
   if (nav) nav.dataset.badge = pending ? String(pending) : '';
   document.title = (pending ? `(${pending}) ` : '') + 'CRAiG';
@@ -117,6 +122,7 @@ function updateNavBadge() {
 
 // ═════════════ chat pane ═════════════
 function showPane(on) {
+  if (window.CRAIGShared) CRAIGShared.leave();
   $('chat-placeholder').style.display = on ? 'none' : 'flex';
   ['chat-header', 'chat-msgs', 'chat-composer'].forEach(id => $(id).style.display = on ? '' : 'none');
 }
@@ -146,8 +152,11 @@ async function openTranscript(sid, limit) {
     const bar = document.createElement('div');
     bar.className = 'perm-actions';
     bar.style.cssText = 'align-self:center;margin:10px 0 4px';
-    bar.innerHTML = `<button class="btn btn-primary btn-sm">▶ Riprendi questa sessione</button>`;
-    bar.querySelector('button').onclick = () => resumeSession(sid);
+    bar.innerHTML = `<button class="btn btn-primary btn-sm" title="Sessione condivisa: la vedi e la usi qui e nel terminale (craig attach)">▶ Riprendi (condivisa con il terminale)</button>
+      <button class="btn btn-ghost btn-sm" title="Chat via Agent SDK, solo nel browser">Chat semplice</button>`;
+    const [b1, b2] = bar.querySelectorAll('button');
+    b1.onclick = () => window.CRAIGShared ? CRAIGShared.resume(sid, row.cwd) : resumeSession(sid);
+    b2.onclick = () => resumeSession(sid);
     $('chat-col').appendChild(bar);
     scrollBottom(true);
   } catch (e) {
@@ -390,6 +399,11 @@ function openNewModal() {
 async function startNew() {
   const cwd = $('ses-new-cwd').value.trim();
   const mode = $('ses-new-mode').value;
+  if (window.CRAIGShared && !$('ses-new-sdk').checked) {
+    S.lastCwd = cwd; localStorage.setItem('craig-ses-cwd', cwd);
+    if (await CRAIGShared.startNew(cwd, $('ses-new-name').value.trim(), mode)) $('ses-new-modal').classList.remove('open');
+    return;
+  }
   try {
     const c = await api('/api/chats', {method: 'POST', json: {cwd, permission_mode: mode || null}});
     S.lastCwd = cwd; localStorage.setItem('craig-ses-cwd', cwd);
@@ -406,6 +420,7 @@ function connectEvents() {
     if (ev.kind === 'chat_state') onChatState(ev);
     else if (ev.kind === 'teambus') TB.onNotification(ev);
     else if (ev.kind === 'teambus_status') TB.onStatus(ev);
+    else if ((ev.kind === 'shared_state' || ev.kind === 'agents') && window.CRAIGShared) CRAIGShared.onEvent(ev);
   };
   const presence = () => { try { ws.readyState === 1 && ws.send(JSON.stringify({type: 'presence', visible: !document.hidden, focused: document.hasFocus()})); } catch (e) {} };
   ws.onopen = presence;
@@ -619,5 +634,7 @@ if (location.hash === '#sessions') { navigate('sessions'); onShow(); }
 if (location.hash === '#teambus') setTimeout(() => TB.open(), 300);
 window.addEventListener('hashchange', () => { if (location.hash === '#teambus') TB.open(); });
 
-window.CRAIGSessions = {openTranscript, openLive, loadSessions, teambus: TB};
+window.CRAIGSessions = {openTranscript, openLive, loadSessions, teambus: TB,
+  S, render, resetMsgs, showPane, setHeader, addNote, scrollBottom, closeWs, renderList, renderLive, updateNavBadge,
+  api, esc, md, fmtTs, toast, shortPath, onShow};
 })();

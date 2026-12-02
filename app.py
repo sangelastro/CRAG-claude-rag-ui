@@ -62,11 +62,22 @@ app = FastAPI(title="CRAiG", version="1.0.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 app.mount("/static", StaticFiles(directory=str(STATIC)), name="static")
 
+
+@app.middleware("http")
+async def _no_stale_static(request, call_next):
+    # local app updated in place: let the browser revalidate instead of using stale JS/CSS
+    resp = await call_next(request)
+    if request.url.path.startswith("/static/") or request.url.path == "/":
+        resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
 # ── Claude Code sessions (chat) + team-bus notifications ──────────────────────
 import sessions_chat  # noqa: E402
 import teambus  # noqa: E402
+import shared_sessions  # noqa: E402
 app.include_router(sessions_chat.router)
 app.include_router(teambus.router)
+app.include_router(shared_sessions.router)
 
 # ── Lazy model ─────────────────────────────────────────────────────────────────
 _models: dict = {}
@@ -290,10 +301,12 @@ async def on_startup():
         rebuild_fts(conn)
     conn.close()
     teambus.teambus.start()
+    shared_sessions.startup()
 
 @app.on_event("shutdown")
 async def on_shutdown():
     teambus.teambus.stop()
+    shared_sessions.shutdown()
     sessions_chat.shutdown()
 
 @app.get("/")

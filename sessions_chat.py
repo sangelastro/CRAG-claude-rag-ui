@@ -179,54 +179,59 @@ def _user_text(content) -> str:
         return "\n".join(c.get("text", "") for c in content or [] if isinstance(c, dict) and c.get("type") == "text")
 
 
+def events_from_line(line: str) -> list[dict]:
+    """One .jsonl line -> zero or more events (same shapes the live chat emits)."""
+    line = line.strip()
+    if not line:
+        return []
+    try:
+        obj = json.loads(line)
+    except json.JSONDecodeError:
+        return []
+    events: list[dict] = []
+    t = obj.get("type")
+    ts = obj.get("timestamp", "")
+    if obj.get("isSidechain"):
+        return []
+    if t == "summary" and obj.get("summary"):
+        return [{"kind": "system", "subtype": "summary", "text": obj["summary"], "ts": ts}]
+    if obj.get("isCompactSummary"):
+        return [{"kind": "system", "subtype": "compact", "text": "Conversation compacted", "ts": ts}]
+    msg = obj.get("message") or {}
+    content = msg.get("content")
+    if t == "user":
+        if obj.get("isMeta"):
+            return []
+        if isinstance(content, list):
+            for c in content:
+                if isinstance(c, dict) and c.get("type") == "tool_result":
+                    events.append({"kind": "tool_result", "tool_use_id": c.get("tool_use_id"),
+                                   "is_error": bool(c.get("is_error")),
+                                   "content": _clip(_tool_result_text(c.get("content"))), "ts": ts})
+        text = _user_text(content)
+        if text:
+            events.append({"kind": "user", "text": text, "ts": ts})
+    elif t == "assistant" and isinstance(content, list):
+        for c in content:
+            if not isinstance(c, dict):
+                continue
+            ct = c.get("type")
+            if ct == "text" and c.get("text", "").strip():
+                events.append({"kind": "assistant_text", "text": c["text"], "ts": ts})
+            elif ct == "thinking" and c.get("thinking", "").strip():
+                events.append({"kind": "thinking", "text": c["thinking"], "ts": ts})
+            elif ct == "tool_use":
+                events.append({"kind": "tool_use", "id": c.get("id"), "name": c.get("name"),
+                               "input": c.get("input"), "ts": ts})
+    return events
+
+
 def transcript_events(path: Path) -> list[dict]:
     """Turn a session .jsonl into the same event shapes the live chat emits."""
     events: list[dict] = []
     with open(path, encoding="utf-8", errors="ignore") as f:
         for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                obj = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            t = obj.get("type")
-            ts = obj.get("timestamp", "")
-            if obj.get("isSidechain"):
-                continue
-            if t == "summary" and obj.get("summary"):
-                events.append({"kind": "system", "subtype": "summary", "text": obj["summary"], "ts": ts})
-                continue
-            if obj.get("isCompactSummary"):
-                events.append({"kind": "system", "subtype": "compact", "text": "Conversation compacted", "ts": ts})
-                continue
-            msg = obj.get("message") or {}
-            content = msg.get("content")
-            if t == "user":
-                if obj.get("isMeta"):
-                    continue
-                if isinstance(content, list):
-                    for c in content:
-                        if isinstance(c, dict) and c.get("type") == "tool_result":
-                            events.append({"kind": "tool_result", "tool_use_id": c.get("tool_use_id"),
-                                           "is_error": bool(c.get("is_error")),
-                                           "content": _clip(_tool_result_text(c.get("content"))), "ts": ts})
-                text = _user_text(content)
-                if text:
-                    events.append({"kind": "user", "text": text, "ts": ts})
-            elif t == "assistant" and isinstance(content, list):
-                for c in content:
-                    if not isinstance(c, dict):
-                        continue
-                    ct = c.get("type")
-                    if ct == "text" and c.get("text", "").strip():
-                        events.append({"kind": "assistant_text", "text": c["text"], "ts": ts})
-                    elif ct == "thinking" and c.get("thinking", "").strip():
-                        events.append({"kind": "thinking", "text": c["thinking"], "ts": ts})
-                    elif ct == "tool_use":
-                        events.append({"kind": "tool_use", "id": c.get("id"), "name": c.get("name"),
-                                       "input": c.get("input"), "ts": ts})
+            events.extend(events_from_line(line))
     return events
 
 
