@@ -407,9 +407,13 @@ function connectEvents() {
     else if (ev.kind === 'teambus') TB.onNotification(ev);
     else if (ev.kind === 'teambus_status') TB.onStatus(ev);
   };
+  const presence = () => { try { ws.readyState === 1 && ws.send(JSON.stringify({type: 'presence', visible: !document.hidden, focused: document.hasFocus()})); } catch (e) {} };
+  ws.onopen = presence;
+  S.presence = presence;
   ws.onclose = () => setTimeout(connectEvents, 2000);
-  setInterval(() => { try { ws.readyState === 1 && ws.send('ping'); } catch (e) {} }, 25000);
+  const ka = setInterval(() => { if (ws.readyState > 1) return clearInterval(ka); try { ws.send('ping'); presence(); } catch (e) {} }, 25000);
 }
+['visibilitychange', 'focus', 'blur'].forEach(ev => (ev === 'visibilitychange' ? document : window).addEventListener(ev, () => S.presence && S.presence()));
 
 function onChatState(ev) {
   const prev = S.chats[ev.key];
@@ -468,7 +472,8 @@ const TB = {
     bell.classList.remove('ring'); void bell.offsetWidth; bell.classList.add('ring');
     if (ev.direct) this.chime();
     const title = `team-bus · ${ev.user}${ev.msg_kind && ev.msg_kind !== 'message' ? ' [' + ev.msg_kind + ']' : ''}`;
-    if ('Notification' in window && Notification.permission === 'granted' && (document.hidden || !$('tb-panel').classList.contains('open'))) {
+    // the server sends a native OS notification when no CRAiG tab is in the foreground
+    if (!(this.status && this.status.native_notify) && 'Notification' in window && Notification.permission === 'granted' && (document.hidden || !document.hasFocus())) {
       const n = new Notification(title, {body: ev.text, tag: 'teambus-' + (ev.id || ev.seq)});
       n.onclick = () => { window.focus(); this.open(); n.close(); };
     }
@@ -611,6 +616,8 @@ connectEvents();
 TB.init();
 api('/api/chats').then(list => { list.forEach(c => S.chats[c.key] = c); renderLive(); }).catch(() => {});
 if (location.hash === '#sessions') { navigate('sessions'); onShow(); }
+if (location.hash === '#teambus') setTimeout(() => TB.open(), 300);
+window.addEventListener('hashchange', () => { if (location.hash === '#teambus') TB.open(); });
 
 window.CRAIGSessions = {openTranscript, openLive, loadSessions, teambus: TB};
 })();

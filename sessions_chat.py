@@ -701,6 +701,8 @@ async def ws_events(ws: WebSocket):
         await ws.close(code=4403)
         return
     await ws.accept()
+    global ui_base_url
+    ui_base_url = f"http://{ws.headers.get('host', '127.0.0.1')}/"
     q = global_hub.subscribe()
     try:
         for c in list(chats.chats.values()):
@@ -717,13 +719,33 @@ async def ws_events(ws: WebSocket):
         pump_task = asyncio.create_task(pump())
         try:
             while True:
-                await ws.receive_text()   # keepalive / ignore
+                raw = await ws.receive_text()   # keepalive "ping" or presence updates
+                if raw.startswith("{"):
+                    try:
+                        msg = json.loads(raw)
+                    except ValueError:
+                        continue
+                    if msg.get("type") == "presence":
+                        _presence[id(ws)] = bool(msg.get("visible")) and bool(msg.get("focused"))
         finally:
             pump_task.cancel()
     except (WebSocketDisconnect, RuntimeError):
         pass
     finally:
+        _presence.pop(id(ws), None)
         global_hub.unsubscribe(q)
+
+
+# URL the UI was last opened at (used by native notifications to bring it back)
+ui_base_url = ""
+
+# id(websocket) -> True if that browser tab is visible and focused
+_presence: dict[int, bool] = {}
+
+
+def ui_attended() -> bool:
+    """True if at least one CRAiG tab is in the foreground (visible and focused)."""
+    return any(_presence.values())
 
 
 _on_events_connect: list[Callable[[], list[dict]]] = []

@@ -35,6 +35,8 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
+import desktop_notify
+import sessions_chat
 from sessions_chat import _require_local, global_hub, on_events_connect
 
 router = APIRouter()
@@ -159,7 +161,8 @@ class TeamBus:
         global_hub.publish({"kind": "teambus_status", **self.state()})
 
     def state(self) -> dict:
-        return {"status": self.status, "detail": self.detail, "unread": sum(1 for n in self.notifications if not n.get("read"))}
+        return {"status": self.status, "detail": self.detail, "unread": sum(1 for n in self.notifications if not n.get("read")),
+                "native_notify": desktop_notify.available()}
 
     # -- process --
     def start(self):
@@ -186,8 +189,25 @@ class TeamBus:
             time.sleep(backoff)
             backoff = min(backoff * 2, 60)
 
+    def _kill_stale(self):
+        """A monitor left over from a CRAiG that was killed would keep serving our pipe with nobody reading it."""
+        needle = os.path.basename(self.listen_dir)
+        try:
+            if sys.platform == "win32":
+                ps = ("Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { $_.CommandLine -like "
+                      "'*team-bus-monitor.mjs*' -and $_.CommandLine -like ('*' + $env:CRAIG_TB_NEEDLE + '*') } | "
+                      "ForEach-Object { Stop-Process -Id $_.ProcessId -Force }")
+                subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps], timeout=20,
+                               capture_output=True, env={**os.environ, "CRAIG_TB_NEEDLE": needle},
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            elif shutil.which("pkill"):
+                subprocess.run(["pkill", "-f", f"team-bus-monitor.mjs {self.listen_dir}"], timeout=10, capture_output=True)
+        except Exception:
+            pass
+
     def _run_once(self, node: str):
         os.makedirs(self.listen_dir, exist_ok=True)
+        self._kill_stale()
         env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_PID", "CLAUDE_PROJECT_DIR", "CLAUDECODE")}
         env["TEAM_BUS_SOUND"] = "off"        # the browser plays the chime
         script = str(self.plugin / "server" / "team-bus-monitor.mjs")
@@ -220,6 +240,12 @@ class TeamBus:
             self.notifications.append(ev)
         global_hub.publish({"kind": "teambus", **ev})
         global_hub.publish({"kind": "teambus_status", **self.state()})
+        if ev["type"] == "message" and not sessions_chat.ui_attended():
+            # no CRAiG tab in the foreground: native notification (sound only for direct messages)
+            kind = ev.get("msg_kind") or "message"
+            title = f"team-bus · {ev.get('user')}" + ("" if kind in ("message", "reply") else f" [{kind}]")
+            desktop_notify.notify(title, ev.get("text", ""), url=sessions_chat.ui_base_url + "#teambus" if sessions_chat.ui_base_url else "",
+                                  silent=not ev.get("direct"), tag=f"teambus-{ev.get('id') or ev['seq']}")
 
     def listen(self) -> str:
         try:
